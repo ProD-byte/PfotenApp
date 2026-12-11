@@ -5,8 +5,9 @@ Word-, PDF- und Excel-Dateien. **Läuft komplett ohne Microsoft Office und ohne 
 
 ## Starten
 
-- Entwicklungsstand: `Start-PfotenApp.bat` doppelklicken
-- Fertige App (nach dem Bauen): `dist\PfotenApp\PfotenApp.exe`, läuft ohne installiertes Python
+- **Installer:** `PfotenApp-Setup-1.0.0.exe` aus den GitHub-Releases – installiert ohne Administratorrechte,
+  mit Startmenü-Eintrag, optionaler Desktop-Verknüpfung und Deinstallation. Daten liegen in `Dokumente\Pfoten App`.
+- Entwicklungsstand: `Start-PfotenApp.bat` doppelklicken (Daten im Projektordner unter `daten\`)
 
 ## Bereiche
 
@@ -33,7 +34,7 @@ In allen Bereichen funktionieren **Rückgängig (Strg+Z)**, **Wiederherstellen (
 
 ## Daten
 
-- Hunde-Daten: `daten\hunde.pfoten` (JSON) plus Ordner `daten\fotos\`.
+- Hunde-Daten (installierte App: in `Dokumente\Pfoten App`): `hunde.pfoten` (JSON) plus Ordner `daten\fotos\`.
 - Fotos werden beim Import automatisch einheitlich auf 4:3 (max. 1200 × 900 px) zugeschnitten; bei Hochformat etwas
   oberhalb der Mitte, wo meist der Kopf ist. Das Original liegt in `daten\fotos\original\`, mit
   „✂ Zuschnitt anpassen“ lässt sich der Ausschnitt jederzeit neu wählen (auch rückgängig). Beim Speichern wird eine `.bak`-Kopie angelegt.
@@ -55,5 +56,6 @@ python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python pfoten_app.py
 .venv\Scripts\python tests\selbsttest.py      # Selbsttest (64 Prüfungen)
-.venv\Scripts\pyinstaller PfotenApp.spec       # eigenständige .exe bauen
+.venv\Scripts\python -m PyInstaller PfotenApp.spec --noconfirm     # App nach dist\PfotenApp bauen
+"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\PfotenApp.iss   # Installer nach installer\Ausgabe
 ```

@@ -16,11 +16,25 @@ ORG_NAME = "PfotenApp"
 
 if getattr(sys, "frozen", False):
     BASIS = Path(sys.executable).resolve().parent
+    # Installierte App: Daten in „Dokumente\Pfoten App“, damit sie Updates und
+    # Deinstallation überstehen und der Programmordner schreibgeschützt sein darf.
+    # Liegt neben der exe eine Datei „portable.txt“, bleiben die Daten im Programmordner.
+    if (BASIS / "portable.txt").exists():
+        DATEN = BASIS / "daten"
+    else:
+        try:
+            from ctypes import create_unicode_buffer, windll
+            puffer = create_unicode_buffer(260)
+            windll.shell32.SHGetFolderPathW(None, 5, None, 0, puffer)   # 5 = Eigene Dokumente
+            DATEN = Path(puffer.value) / "Pfoten App"
+        except Exception:
+            DATEN = Path.home() / "Documents" / "Pfoten App"
+    import tempfile
+    TEMP = Path(tempfile.gettempdir()) / "PfotenApp"
 else:
     BASIS = Path(__file__).resolve().parent.parent
-
-DATEN = BASIS / "daten"
-TEMP = BASIS / "_temp"
+    DATEN = BASIS / "daten"
+    TEMP = BASIS / "_temp"
 for _p in (DATEN, TEMP):
     _p.mkdir(parents=True, exist_ok=True)
 
