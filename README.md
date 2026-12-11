@@ -1,0 +1,46 @@
+# 🐾 Pfoten App
+
+Windows-App für Tierschutzvereine: Verwaltung und Vermittlung von Hunden aus Rumänien, dazu Bearbeitung von
+Word-, PDF- und Excel-Dateien. **Läuft komplett ohne Microsoft Office und ohne Internet.**
+
+## Starten
+
+- Entwicklungsstand: `Start-PfotenApp.bat` doppelklicken
+- Fertige App (nach dem Bauen): `dist\PfotenApp\PfotenApp.exe`, läuft ohne installiertes Python
+
+## Bereiche
+
+| Bereich | Was er kann |
+|---|---|
+| 🐾 **Hunde** | Hunde anlegen, Fotos importieren (auch per Drag & Drop), Stammdaten, Gesundheit, Ausreise-Checkliste, Interessent, Vor-/Nachkontrolle. Vermittlungsablauf in 12 Schritten (Aufgenommen → Online → Anfrage → Selbstauskunft → Vorkontrolle → Reserviert → Schutzvertrag → Ausreise → Transport → Übergabe → Nachkontrolle → Vermittelt), mit Verlauf. Steckbrief, Schutzvertrag, Selbstauskunft und Transportliste werden automatisch ausgefüllt. Excel-Export und -Import. |
+| 📝 **Dokumente** | Word-Dateien (.docx) öffnen, bearbeiten, speichern. Bilder importieren, Tabellen, Formatierung. Speichern als Word, PDF, ODT, HTML, TXT. |
+| 📄 **PDF** | Vorhandene PDFs bearbeiten: Text ändern oder hinzufügen, Bilder und Unterschriften einsetzen, markieren, weißen, schwärzen. Seiten drehen, löschen, verschieben, leere Seiten, PDFs zusammenfügen, Bilder als Seiten. Export nach Word. |
+| 📊 **Tabellen** | Excel-Dateien (.xlsx, .xlsm, .csv) öffnen, bearbeiten, speichern (Formatierung und Formeln bleiben erhalten). |
+| 🔄 **Konvertieren** | Word → PDF, PDF → Word, Excel → PDF, Bilder → PDF, PDF → Bilder (Stapelverarbeitung). |
+
+In allen Bereichen funktionieren **Rückgängig (Strg+Z)**, **Wiederherstellen (Strg+Y)**, **Drucken (Strg+P)**,
+**Druckvorschau (Strg+Umschalt+P)** sowie **Speichern (Strg+S)** und **Laden (Strg+O)**.
+
+## Daten
+
+- Hunde-Daten: `daten\hunde.pfoten` (JSON) plus Ordner `daten\fotos\`. Beim Speichern wird eine `.bak`-Kopie angelegt.
+- Mit „Speichern unter“ lässt sich die Hunde-Datei samt Fotos an einen anderen Ort legen (z. B. Vereins-Laufwerk).
+
+## Grenzen
+
+- Altes Word-Format `.doc` und `.rtf` lassen sich nur öffnen, wenn Microsoft Word installiert ist; `.docx` geht immer.
+- Kopf- und Fußzeilen von Word-Dateien bleiben beim Speichern erhalten, werden im Editor aber nicht angezeigt.
+- Sehr aufwendige Word-Layouts (Textfelder, mehrspaltiger Satz) werden vereinfacht dargestellt.
+- PDF → Word hängt von der PDF ab; eingescannte PDFs (nur Bilder) enthalten keinen Text.
+- Ist Microsoft Office doch installiert, kann man im Bereich *Konvertieren* per Häkchen Word/Excel für ein
+  originalgetreueres Layout nutzen. Nötig ist das nicht.
+
+## Entwicklung
+
+```
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python pfoten_app.py
+.venv\Scripts\python tests\selbsttest.py      # Selbsttest (45 Prüfungen)
+.venv\Scripts\pyinstaller PfotenApp.spec       # eigenständige .exe bauen
+```

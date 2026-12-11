@@ -1,0 +1,1098 @@
+"""Hunde-Verwaltung mit Vermittlungsablauf (Rumänien → Deutschland)."""
+from __future__ import annotations
+
+import copy
+import datetime as dt
+import json
+import shutil
+import uuid
+from pathlib import Path
+
+from PySide6.QtCore import QRectF, QSettings, QSize, Qt, Signal
+from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QIcon, QImage,
+                           QPainter, QPen, QPixmap)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog,
+                               QDialogButtonBox, QFileDialog, QFormLayout,
+                               QGridLayout, QGroupBox, QHBoxLayout,
+                               QInputDialog, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMessageBox, QPlainTextEdit,
+                               QPushButton, QScrollArea, QSplitter, QTabWidget,
+                               QToolBar, QVBoxLayout, QWidget)
+
+from . import vorlagen
+from .gemeinsam import (BILD_ENDUNGEN, BILD_FILTER, DATEN, FARBE, ORG_NAME,
+                        APP_NAME, Verlauf, drucke_html, pfoten_pixmap)
+
+# --------------------------------------------------------------------------- #
+# Ablauf und Felder
+# --------------------------------------------------------------------------- #
+ABLAUF = [
+    ("Aufgenommen", "Hund im Shelter/bei der Partnerin in Rumänien aufgenommen. Stammdaten, Fotos und Herkunft eintragen."),
+    ("Online", "Steckbrief erstellen und veröffentlichen (Website, Social Media, Tierportale)."),
+    ("Anfrage", "Interessent hat sich gemeldet. Kontaktdaten unter „Vermittlung“ eintragen, Selbstauskunft schicken."),
+    ("Selbstauskunft", "Ausgefüllte Selbstauskunft liegt vor. Prüfen und Vorkontrolle organisieren."),
+    ("Vorkontrolle", "Vorkontrolle beim Interessenten durchführen und Ergebnis eintragen."),
+    ("Reserviert", "Hund ist für den Interessenten reserviert. Schutzvertrag vorbereiten."),
+    ("Schutzvertrag", "Schutzvertrag unterschrieben, Schutzgebühr bezahlt? Häkchen setzen."),
+    ("Ausreise", "Ausreise vorbereiten: Chip, Tollwutimpfung (mind. 21 Tage vorher), EU-Heimtierausweis, "
+                 "Mittelmeercheck, Entwurmung, TRACES-Meldung, Transport buchen."),
+    ("Transport", "Hund ist unterwegs. Transportdatum, Transporteur und Übergabeort eintragen."),
+    ("Übergabe", "Hund ist angekommen und an Adoptanten bzw. Pflegestelle übergeben."),
+    ("Nachkontrolle", "Nachkontrolle nach einigen Wochen durchführen und dokumentieren."),
+    ("Vermittelt", "Vermittlung abgeschlossen. 🐾"),
+]
+SCHRITTE = [a[0] for a in ABLAUF]
+SONDERSTATUS = ["Auf Pflegestelle (DE)", "Pausiert", "Zurückgegeben", "Verstorben"]
+ALLE_STATUS = SCHRITTE + SONDERSTATUS
+
+JA_NEIN = ["", "ja", "nein", "teilweise", "unbekannt"]
+
+# (schlüssel, beschriftung, typ, optionen)
+FELDER = {
+    "Stammdaten": [
+        ("name", "Name", "text", None),
+        ("name_ro", "Name in Rumänien", "text", None),
+        ("geschlecht", "Geschlecht", "auswahl", ["", "Rüde", "Hündin"]),
+        ("geburt", "Geboren (ca.)", "datum", None),
+        ("rasse", "Rasse / Mix", "text", None),
+        ("farbe", "Farbe", "text", None),
+        ("groesse", "Schulterhöhe (cm)", "text", None),
+        ("gewicht", "Gewicht (kg)", "text", None),
+        ("kastriert", "Kastriert", "bool", None),
+        ("herkunft", "Herkunft (Ort/Shelter in RO)", "text", None),
+        ("kontakt_ro", "Ansprechpartner vor Ort", "text", None),
+        ("aufnahme", "Aufgenommen am", "datum", None),
+        ("vt_hunde", "Verträglich mit Hunden", "auswahl", JA_NEIN),
+        ("vt_katzen", "Verträglich mit Katzen", "auswahl", JA_NEIN),
+        ("vt_kinder", "Verträglich mit Kindern", "auswahl", JA_NEIN),
+        ("schutzgebuehr", "Schutzgebühr (€)", "text", None),
+        ("beschreibung", "Wesen / Beschreibung", "lang", None),
+    ],
+    "Gesundheit & Ausreise": [
+        ("chip", "Chipnummer", "text", None),
+        ("pass", "EU-Heimtierausweis Nr.", "text", None),
+        ("tollwut", "Tollwutimpfung am", "datum", None),
+        ("impfung", "Grundimmunisierung am", "datum", None),
+        ("entwurmung", "Entwurmung/Parasiten am", "datum", None),
+        ("mmk_datum", "Mittelmeercheck am", "datum", None),
+        ("mmk_ergebnis", "Mittelmeercheck Ergebnis", "auswahl", ["", "negativ", "positiv", "ausstehend"]),
+        ("traces", "TRACES-Nummer", "text", None),
+        ("ck_chip", "✔ Chip gesetzt", "bool", None),
+        ("ck_tollwut", "✔ Tollwut (≥ 21 Tage vor Ausreise)", "bool", None),
+        ("ck_pass", "✔ EU-Heimtierausweis vorhanden", "bool", None),
+        ("ck_mmk", "✔ Mittelmeercheck gemacht", "bool", None),
+        ("ck_entwurmt", "✔ Entwurmt / Parasitenschutz", "bool", None),
+        ("ck_traces", "✔ TRACES gemeldet", "bool", None),
+        ("ck_transport", "✔ Transport gebucht", "bool", None),
+        ("gesundheit", "Gesundheit / Besonderheiten", "lang", None),
+    ],
+    "Vermittlung": [
+        ("int_name", "Interessent/Adoptant", "text", None),
+        ("int_adresse", "Anschrift", "lang_kurz", None),
+        ("int_telefon", "Telefon", "text", None),
+        ("int_email", "E-Mail", "text", None),
+        ("sa_datum", "Selbstauskunft erhalten am", "datum", None),
+        ("vk_datum", "Vorkontrolle am", "datum", None),
+        ("vk_person", "Vorkontrolle durch", "text", None),
+        ("vk_ergebnis", "Ergebnis Vorkontrolle", "auswahl", ["", "positiv", "negativ", "offen"]),
+        ("vertrag_datum", "Schutzvertrag vom", "datum", None),
+        ("bezahlt", "Schutzgebühr bezahlt", "bool", None),
+        ("pflegestelle", "Pflegestelle (falls)", "text", None),
+        ("transport_datum", "Transport am", "datum", None),
+        ("transporteur", "Transporteur", "text", None),
+        ("uebergabe_ort", "Übergabeort", "text", None),
+        ("nk_datum", "Nachkontrolle am", "datum", None),
+        ("nk_ergebnis", "Ergebnis Nachkontrolle", "text", None),
+    ],
+    "Notizen": [
+        ("notizen", "Notizen", "lang", None),
+    ],
+}
+ALLE_FELDER = [f for gruppe in FELDER.values() for f in gruppe]
+
+
+def heute() -> str:
+    return dt.date.today().strftime("%d.%m.%Y")
+
+
+def neuer_hund(name="Neuer Hund") -> dict:
+    h = {k: (False if t == "bool" else "") for k, _, t, _ in ALLE_FELDER}
+    h.update(id=uuid.uuid4().hex[:12], name=name, status=SCHRITTE[0], fotos=[],
+             verlauf=[{"datum": heute(), "text": "Angelegt"}], aufnahme=heute())
+    return h
+
+
+# --------------------------------------------------------------------------- #
+# Ablauf-Anzeige
+# --------------------------------------------------------------------------- #
+class AblaufLeiste(QWidget):
+    schritt_geklickt = Signal(int)
+
+    def __init__(self):
+        super().__init__()
+        self.aktuell = -1
+        self.setMinimumHeight(74)
+        self.setMouseTracking(True)
+
+    def setze(self, status):
+        self.aktuell = SCHRITTE.index(status) if status in SCHRITTE else -1
+        self.update()
+
+    def _punkte(self):
+        n = len(SCHRITTE)
+        rand = 40
+        breite = max(self.width() - 2 * rand, 10)
+        return [rand + breite * i / (n - 1) for i in range(n)]
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        xs = self._punkte()
+        y = 22
+        p.setPen(QPen(QColor("#D8C7B5"), 4))
+        p.drawLine(int(xs[0]), y, int(xs[-1]), y)
+        if self.aktuell > 0:
+            p.setPen(QPen(QColor("#6BA368"), 4))
+            p.drawLine(int(xs[0]), y, int(xs[self.aktuell]), y)
+        f = QFont(self.font())
+        f.setPointSizeF(7.5)
+        for i, (x, name) in enumerate(zip(xs, SCHRITTE)):
+            if i < self.aktuell:
+                farbe, text = QColor("#6BA368"), "✓"
+            elif i == self.aktuell:
+                farbe, text = QColor(FARBE), str(i + 1)
+            else:
+                farbe, text = QColor("#E9DDD0"), str(i + 1)
+            r = 13 if i == self.aktuell else 11
+            p.setPen(Qt.NoPen)
+            p.setBrush(QBrush(farbe))
+            p.drawEllipse(QRectF(x - r, y - r, 2 * r, 2 * r))
+            p.setPen(QColor("white") if i <= self.aktuell else QColor("#8A7A6A"))
+            fb = QFont(f)
+            fb.setBold(True)
+            p.setFont(fb)
+            p.drawText(QRectF(x - r, y - r, 2 * r, 2 * r), Qt.AlignCenter, text)
+            p.setFont(fb if i == self.aktuell else f)
+            p.setPen(QColor("#3A2E25") if i == self.aktuell else QColor("#7A6A5A"))
+            p.drawText(QRectF(x - 45, y + 16, 90, 30), Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, name)
+        p.end()
+
+    def mousePressEvent(self, e):
+        xs = self._punkte()
+        x = e.position().x()
+        i = min(range(len(xs)), key=lambda k: abs(xs[k] - x))
+        if abs(xs[i] - x) < 30:
+            self.schritt_geklickt.emit(i)
+
+    def mouseMoveEvent(self, e):
+        xs = self._punkte()
+        x = e.position().x()
+        i = min(range(len(xs)), key=lambda k: abs(xs[k] - x))
+        self.setToolTip(f"{i + 1}. {ABLAUF[i][0]}: {ABLAUF[i][1]}" if abs(xs[i] - x) < 30 else "")
+
+
+# --------------------------------------------------------------------------- #
+# Vereinsdaten
+# --------------------------------------------------------------------------- #
+VEREIN_FELDER = [("name", "Vereinsname"), ("anschrift", "Anschrift"), ("telefon", "Telefon"),
+                 ("email", "E-Mail"), ("web", "Website"), ("bank", "Bankverbindung (IBAN)"),
+                 ("vertreter", "Vertreten durch")]
+
+
+def vereinsdaten() -> dict:
+    s = QSettings(ORG_NAME, APP_NAME)
+    return {k: s.value(f"verein/{k}", "") for k, _ in VEREIN_FELDER}
+
+
+class VereinDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Vereinsdaten (für Verträge und Steckbriefe)")
+        lay = QFormLayout(self)
+        self.felder = {}
+        werte = vereinsdaten()
+        for k, label in VEREIN_FELDER:
+            e = QLineEdit(werte.get(k, ""))
+            e.setMinimumWidth(380)
+            self.felder[k] = e
+            lay.addRow(label, e)
+        bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self._speichern)
+        bb.rejected.connect(self.reject)
+        lay.addRow(bb)
+
+    def _speichern(self):
+        s = QSettings(ORG_NAME, APP_NAME)
+        for k, e in self.felder.items():
+            s.setValue(f"verein/{k}", e.text().strip())
+        self.accept()
+
+
+# --------------------------------------------------------------------------- #
+# Fotos
+# --------------------------------------------------------------------------- #
+def foto_uebernehmen(quelle: Path, zielordner: Path, hund_id: str) -> str:
+    """Kopiert (und verkleinert) ein Foto in den Datenordner. Gibt den relativen Pfad zurück."""
+    zielordner.mkdir(parents=True, exist_ok=True)
+    name = f"{hund_id}_{uuid.uuid4().hex[:8]}.jpg"
+    ziel = zielordner / name
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(quelle) as im:
+            im = ImageOps.exif_transpose(im)
+            im.thumbnail((1800, 1800))
+            if im.mode not in ("RGB", "L"):
+                hg = Image.new("RGB", im.size, "white")
+                hg.paste(im, mask=im.convert("RGBA").split()[-1])
+                im = hg
+            im.convert("RGB").save(ziel, "JPEG", quality=88)
+    except Exception:
+        ziel = zielordner / (name[:-4] + quelle.suffix.lower())
+        shutil.copy2(quelle, ziel)
+    return f"fotos/{ziel.name}"
+
+
+class FotoListe(QListWidget):
+    dateien_abgelegt = Signal(list)
+
+    def __init__(self):
+        super().__init__()
+        self.setViewMode(QListWidget.IconMode)
+        self.setIconSize(QSize(180, 140))
+        self.setResizeMode(QListWidget.Adjust)
+        self.setSpacing(8)
+        self.setMovement(QListWidget.Static)
+        self.setAcceptDrops(True)
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dragMoveEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        pfade = [u.toLocalFile() for u in e.mimeData().urls()
+                 if Path(u.toLocalFile()).suffix.lower() in BILD_ENDUNGEN]
+        if pfade:
+            self.dateien_abgelegt.emit(pfade)
+
+
+# --------------------------------------------------------------------------- #
+# Hauptbereich
+# --------------------------------------------------------------------------- #
+class HundeBereich(QWidget):
+    titel_geaendert = Signal()
+    status = Signal(str)
+    dokument_erstellen = Signal(str, str, dict)    # html, titel, bilder
+    TITEL = "Hunde"
+    STANDARD = DATEN / "hunde.pfoten"
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.hunde: list[dict] = []
+        self.pfad: Path = self.STANDARD
+        self.geaendert = False
+        self.verlauf = Verlauf()
+        self.aktuell_id: str | None = None
+        self._laedt = False
+        self._icons: dict[str, QIcon] = {}
+        self.widgets: dict[str, QWidget] = {}
+        self._baue_ui()
+        letzte = QSettings(ORG_NAME, APP_NAME).value("hunde/datei", "")
+        if letzte and Path(letzte).exists():
+            self._laden(Path(letzte))
+        elif self.STANDARD.exists():
+            self._laden(self.STANDARD)
+        else:
+            self._liste_neu()
+            self._details_zeigen()
+
+    # ------------------------------------------------------------ UI
+    def _baue_ui(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        tb = QToolBar()
+        lay.addWidget(tb)
+
+        def akt(text, slot, tipp=None):
+            a = QAction(text, self)
+            a.triggered.connect(slot)
+            a.setToolTip(tipp or text)
+            tb.addAction(a)
+            return a
+
+        akt("Öffnen", self.oeffnen_dialog, "Hunde-Datei (.pfoten) laden")
+        akt("Speichern", self.speichern, "Hunde-Datei speichern (Strg+S)")
+        tb.addSeparator()
+        self.a_undo = akt("↶ Rückgängig", self.rueckgaengig, "Rückgängig (Strg+Z)")
+        self.a_redo = akt("↷ Wiederholen", self.wiederholen, "Wiederherstellen (Strg+Y)")
+        tb.addSeparator()
+        akt("📄 Steckbrief", lambda: self._dokument("steckbrief"), "Steckbrief des Hundes als Dokument erstellen")
+        akt("📝 Schutzvertrag", lambda: self._dokument("vertrag"), "Schutzvertrag mit den Daten ausfüllen")
+        akt("📋 Selbstauskunft", lambda: self._dokument("selbstauskunft"), "Selbstauskunft-Formular für Interessenten")
+        akt("🚐 Transportliste", lambda: self._dokument("transport"), "Liste aller Hunde in Ausreise/Transport")
+        tb.addSeparator()
+        akt("📊 Excel-Export", self.excel_export, "Alle Hunde als Excel-Tabelle speichern")
+        akt("📥 Excel-Import", self.excel_import, "Hunde aus einer Excel-Tabelle übernehmen")
+        akt("🔍 Liste drucken", lambda: drucke_html(self, self._listen_html(), True, "Hundeliste"),
+            "Druckvorschau der (gefilterten) Hundeliste")
+        tb.addSeparator()
+        akt("⚙ Vereinsdaten", lambda: VereinDialog(self).exec())
+
+        split = QSplitter()
+        lay.addWidget(split, 1)
+
+        # links: Liste
+        links = QWidget()
+        ll = QVBoxLayout(links)
+        self.suche = QLineEdit()
+        self.suche.setPlaceholderText("🔎 Suchen (Name, Chip, Interessent …)")
+        self.suche.textChanged.connect(self._liste_neu)
+        ll.addWidget(self.suche)
+        self.filter = QComboBox()
+        self.filter.addItems(["Alle Hunde", "Nur offene (nicht vermittelt)"] + ALLE_STATUS)
+        self.filter.currentTextChanged.connect(self._liste_neu)
+        ll.addWidget(self.filter)
+        self.liste = QListWidget()
+        self.liste.setIconSize(QSize(56, 56))
+        self.liste.setSpacing(2)
+        self.liste.currentItemChanged.connect(self._auswahl)
+        ll.addWidget(self.liste, 1)
+        kn = QHBoxLayout()
+        b = QPushButton("＋ Neuer Hund")
+        b.setObjectName("primaer")
+        b.clicked.connect(self.hund_neu)
+        kn.addWidget(b)
+        b = QPushButton("Löschen")
+        b.clicked.connect(self.hund_loeschen)
+        kn.addWidget(b)
+        ll.addLayout(kn)
+        self.zaehler = QLabel()
+        ll.addWidget(self.zaehler)
+        split.addWidget(links)
+
+        # rechts: Details
+        rechts = QWidget()
+        rl = QVBoxLayout(rechts)
+        kopf = QHBoxLayout()
+        self.kopf_foto = QLabel()
+        self.kopf_foto.setFixedSize(84, 84)
+        self.kopf_foto.setScaledContents(False)
+        self.kopf_foto.setAlignment(Qt.AlignCenter)
+        kopf.addWidget(self.kopf_foto)
+        kv = QVBoxLayout()
+        self.kopf_name = QLabel()
+        self.kopf_name.setObjectName("hundename")
+        kv.addWidget(self.kopf_name)
+        sz = QHBoxLayout()
+        sz.addWidget(QLabel("Status:"))
+        self.statuswahl = QComboBox()
+        self.statuswahl.addItems(ALLE_STATUS)
+        self.statuswahl.currentTextChanged.connect(self._status_gewaehlt)
+        sz.addWidget(self.statuswahl)
+        self.b_zurueck = QPushButton("◀ Schritt zurück")
+        self.b_zurueck.clicked.connect(lambda: self._schritt(-1))
+        sz.addWidget(self.b_zurueck)
+        self.b_weiter = QPushButton("Nächster Schritt ▶")
+        self.b_weiter.setObjectName("primaer")
+        self.b_weiter.clicked.connect(lambda: self._schritt(1))
+        sz.addWidget(self.b_weiter)
+        sz.addStretch()
+        kv.addLayout(sz)
+        kopf.addLayout(kv, 1)
+        rl.addLayout(kopf)
+        self.ablauf = AblaufLeiste()
+        self.ablauf.schritt_geklickt.connect(lambda i: self._status_setzen(SCHRITTE[i]))
+        rl.addWidget(self.ablauf)
+        self.schritt_hinweis = QLabel()
+        self.schritt_hinweis.setObjectName("schritthinweis")
+        self.schritt_hinweis.setWordWrap(True)
+        rl.addWidget(self.schritt_hinweis)
+
+        self.reiter = QTabWidget()
+        for gruppe, felder in FELDER.items():
+            self.reiter.addTab(self._formular(felder), gruppe.replace("&", "&&"))
+        self.reiter.addTab(self._foto_seite(), "Fotos")
+        self.reiter.addTab(self._verlauf_seite(), "Verlauf")
+        rl.addWidget(self.reiter, 1)
+        self.leer_hinweis = QLabel("Noch keine Hunde angelegt.\nMit „＋ Neuer Hund“ geht es los.")
+        self.leer_hinweis.setAlignment(Qt.AlignCenter)
+        rl.addWidget(self.leer_hinweis)
+        self.details = rechts
+        split.addWidget(rechts)
+        split.setSizes([300, 900])
+
+    def _formular(self, felder):
+        inhalt = QWidget()
+        grid = QGridLayout(inhalt)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
+        zeile, spalte = 0, 0
+        checks = [f for f in felder if f[2] == "bool" and f[0].startswith("ck_")]
+        for schl, label, typ, opt in felder:
+            if schl.startswith("ck_"):
+                continue
+            if typ == "text" or typ == "datum":
+                w = QLineEdit()
+                if typ == "datum":
+                    w.setPlaceholderText("TT.MM.JJJJ")
+                w.editingFinished.connect(lambda s=schl: self._feld_geaendert(s))
+            elif typ == "auswahl":
+                w = QComboBox()
+                w.setEditable(True)
+                w.addItems(opt)
+                w.currentTextChanged.connect(lambda _=None, s=schl: self._feld_geaendert(s))
+            elif typ == "bool":
+                w = QCheckBox()
+                w.toggled.connect(lambda _=None, s=schl: self._feld_geaendert(s))
+            else:
+                w = QPlainTextEdit()
+                w.setMinimumHeight(60 if typ == "lang_kurz" else 120)
+                w.textChanged.connect(lambda s=schl: self._feld_geaendert(s))
+            self.widgets[schl] = w
+            if typ in ("lang",):
+                if spalte:
+                    zeile, spalte = zeile + 1, 0
+                grid.addWidget(QLabel(label), zeile, 0, Qt.AlignTop)
+                grid.addWidget(w, zeile, 1, 1, 3)
+                zeile += 1
+                continue
+            grid.addWidget(QLabel(label), zeile, spalte * 2, Qt.AlignTop if typ == "lang_kurz" else Qt.AlignVCenter)
+            grid.addWidget(w, zeile, spalte * 2 + 1)
+            spalte += 1
+            if spalte == 2:
+                zeile, spalte = zeile + 1, 0
+        if checks:
+            if spalte:
+                zeile += 1
+            box = QGroupBox("Ausreise-Checkliste (EU-Vorgaben für die Einreise)")
+            bl = QGridLayout(box)
+            for i, (schl, label, _, _) in enumerate(checks):
+                w = QCheckBox(label.replace("✔ ", ""))
+                w.toggled.connect(lambda _=None, s=schl: self._feld_geaendert(s))
+                self.widgets[schl] = w
+                bl.addWidget(w, i // 2, i % 2)
+            grid.addWidget(box, zeile, 0, 1, 4)
+            zeile += 1
+        grid.setRowStretch(zeile, 1)
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setWidget(inhalt)
+        return sc
+
+    def _foto_seite(self):
+        w = QWidget()
+        l = QVBoxLayout(w)
+        kn = QHBoxLayout()
+        for text, slot in (("🖼 Bilder importieren…", self.fotos_importieren),
+                           ("★ Als Hauptfoto", self._hauptfoto),
+                           ("Entfernen", self._foto_entfernen),
+                           ("Groß ansehen", self._foto_oeffnen)):
+            b = QPushButton(text)
+            b.clicked.connect(slot)
+            kn.addWidget(b)
+        kn.addStretch()
+        l.addLayout(kn)
+        l.addWidget(QLabel("Tipp: Fotos einfach aus dem Explorer hierher ziehen. Das erste Foto ist das Hauptfoto "
+                           "(für Liste und Steckbrief)."))
+        self.fotos = FotoListe()
+        self.fotos.dateien_abgelegt.connect(self._fotos_hinzu)
+        self.fotos.itemDoubleClicked.connect(lambda _: self._foto_oeffnen())
+        l.addWidget(self.fotos, 1)
+        return w
+
+    def _verlauf_seite(self):
+        w = QWidget()
+        l = QVBoxLayout(w)
+        self.verlaufliste = QListWidget()
+        l.addWidget(self.verlaufliste, 1)
+        kn = QHBoxLayout()
+        self.verlauf_text = QLineEdit()
+        self.verlauf_text.setPlaceholderText("Neuer Eintrag, z. B. „Telefonat mit Familie Müller“")
+        self.verlauf_text.returnPressed.connect(self._verlauf_eintrag)
+        kn.addWidget(self.verlauf_text, 1)
+        b = QPushButton("Eintragen")
+        b.clicked.connect(self._verlauf_eintrag)
+        kn.addWidget(b)
+        l.addLayout(kn)
+        return w
+
+    # ------------------------------------------------------------ Daten
+    def _hund(self) -> dict | None:
+        for h in self.hunde:
+            if h["id"] == self.aktuell_id:
+                return h
+        return None
+
+    def _ordner(self) -> Path:
+        return self.pfad.parent
+
+    def foto_pfad(self, rel: str) -> Path:
+        p = Path(rel)
+        return p if p.is_absolute() else self._ordner() / p
+
+    def _icon(self, h) -> QIcon:
+        if h.get("fotos"):
+            p = str(self.foto_pfad(h["fotos"][0]))
+            if p not in self._icons:
+                img = QImage(p)
+                if not img.isNull():
+                    img = img.scaled(112, 112, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+                    x, y = (img.width() - 112) // 2, (img.height() - 112) // 2
+                    self._icons[p] = QIcon(QPixmap.fromImage(img.copy(x, y, 112, 112)))
+                else:
+                    self._icons[p] = QIcon(pfoten_pixmap(112, "#D8C7B5"))
+            return self._icons[p]
+        return QIcon(pfoten_pixmap(112, "#D8C7B5"))
+
+    def _zustand(self):
+        return (self.hunde, self.aktuell_id)
+
+    def _vorher(self, schluessel=None):
+        self.verlauf.merken(self._zustand(), schluessel)
+        self.geaendert = True
+        self.a_undo.setEnabled(True)
+        self.a_redo.setEnabled(False)
+        self.titel_geaendert.emit()
+
+    def _sichtbar(self, h) -> bool:
+        f = self.filter.currentText()
+        if f == "Nur offene (nicht vermittelt)" and h.get("status") in ("Vermittelt", "Verstorben"):
+            return False
+        if f in ALLE_STATUS and h.get("status") != f:
+            return False
+        s = self.suche.text().strip().lower()
+        if s:
+            text = " ".join(str(h.get(k, "")) for k in ("name", "name_ro", "chip", "int_name", "rasse",
+                                                          "herkunft", "pflegestelle", "status")).lower()
+            return s in text
+        return True
+
+    def _liste_neu(self):
+        self._laedt = True
+        self.liste.clear()
+        auswahl = None
+        sichtbar = [h for h in self.hunde if self._sichtbar(h)]
+        for h in sichtbar:
+            it = QListWidgetItem(self._icon(h), f"{h.get('name') or '(ohne Name)'}\n{h.get('status', '')}")
+            it.setData(Qt.UserRole, h["id"])
+            if h.get("status") == "Vermittelt":
+                it.setForeground(QColor("#6BA368"))
+            self.liste.addItem(it)
+            if h["id"] == self.aktuell_id:
+                auswahl = it
+        offen = sum(1 for h in self.hunde if h.get("status") not in ("Vermittelt", "Verstorben"))
+        self.zaehler.setText(f"{len(sichtbar)} von {len(self.hunde)} Hunden angezeigt · {offen} offen")
+        self._laedt = False
+        if auswahl:
+            self.liste.setCurrentItem(auswahl)
+        elif self.liste.count() and self._hund() is None:
+            self.liste.setCurrentRow(0)
+
+    def _auswahl(self, it, _alt=None):
+        if self._laedt or it is None:
+            return
+        self.aktuell_id = it.data(Qt.UserRole)
+        self.verlauf.trennen()
+        self._details_zeigen()
+
+    def _details_zeigen(self):
+        h = self._hund()
+        self.details.setEnabled(True)
+        da = h is not None
+        for w in (self.reiter, self.ablauf, self.schritt_hinweis, self.kopf_name, self.kopf_foto):
+            w.setVisible(da)
+        for w in (self.statuswahl, self.b_weiter, self.b_zurueck):
+            w.setVisible(da)
+        self.leer_hinweis.setVisible(not da)
+        if not da:
+            return
+        self._laedt = True
+        for schl, label, typ, _ in ALLE_FELDER:
+            w = self.widgets[schl]
+            v = h.get(schl, False if typ == "bool" else "")
+            if isinstance(w, QLineEdit):
+                w.setText(str(v))
+            elif isinstance(w, QComboBox):
+                w.setCurrentText(str(v))
+            elif isinstance(w, QCheckBox):
+                w.setChecked(bool(v))
+            elif isinstance(w, QPlainTextEdit):
+                if w.toPlainText() != str(v):
+                    w.setPlainText(str(v))
+        self.statuswahl.setCurrentText(h.get("status", SCHRITTE[0]))
+        self._laedt = False
+        self._kopf()
+        self._fotos_zeigen()
+        self._verlauf_zeigen()
+
+    def _kopf(self):
+        h = self._hund()
+        if not h:
+            return
+        geschl = {"Rüde": "♂", "Hündin": "♀"}.get(h.get("geschlecht", ""), "")
+        self.kopf_name.setText(f"{h.get('name') or '(ohne Name)'} {geschl}")
+        self.kopf_foto.setPixmap(self._icon(h).pixmap(84, 84))
+        st = h.get("status", "")
+        self.ablauf.setze(st)
+        if st in SCHRITTE:
+            i = SCHRITTE.index(st)
+            self.schritt_hinweis.setText(f"<b>Schritt {i + 1} von {len(SCHRITTE)} – {st}:</b> {ABLAUF[i][1]}")
+        else:
+            self.schritt_hinweis.setText(f"<b>Sonderstatus: {st}</b>")
+        self.b_weiter.setEnabled(st != SCHRITTE[-1])
+        self.b_zurueck.setEnabled(st in SCHRITTE and st != SCHRITTE[0])
+        self.statuswahl.blockSignals(True)
+        self.statuswahl.setCurrentText(st)
+        self.statuswahl.blockSignals(False)
+
+    def _wert(self, schl):
+        w = self.widgets[schl]
+        if isinstance(w, QLineEdit):
+            return w.text().strip()
+        if isinstance(w, QComboBox):
+            return w.currentText().strip()
+        if isinstance(w, QCheckBox):
+            return w.isChecked()
+        return w.toPlainText()
+
+    def _feld_geaendert(self, schl):
+        if self._laedt:
+            return
+        h = self._hund()
+        if not h:
+            return
+        neu = self._wert(schl)
+        if h.get(schl) == neu:
+            return
+        self._vorher((h["id"], schl))
+        h[schl] = neu
+        if schl == "name":
+            self._liste_eintrag_neu(h)
+            self._kopf()
+        elif schl == "geschlecht":
+            self._kopf()
+
+    def _liste_eintrag_neu(self, h):
+        for i in range(self.liste.count()):
+            it = self.liste.item(i)
+            if it.data(Qt.UserRole) == h["id"]:
+                it.setText(f"{h.get('name') or '(ohne Name)'}\n{h.get('status', '')}")
+                it.setIcon(self._icon(h))
+
+    # ------------------------------------------------------------ Status
+    def _status_gewaehlt(self, st):
+        if not self._laedt:
+            self._status_setzen(st)
+
+    def _schritt(self, richtung):
+        h = self._hund()
+        if not h:
+            return
+        st = h.get("status")
+        i = SCHRITTE.index(st) if st in SCHRITTE else -1
+        ziel = max(0, min(len(SCHRITTE) - 1, i + richtung))
+        self._status_setzen(SCHRITTE[ziel])
+
+    def _status_setzen(self, st):
+        h = self._hund()
+        if not h or h.get("status") == st:
+            self._kopf()
+            return
+        # kleine Prüfung vor Transport
+        vorwaerts = (h.get("status") in SCHRITTE and st in SCHRITTE
+                     and SCHRITTE.index(st) > SCHRITTE.index(h["status"]))
+        if st in ("Transport", "Übergabe") and vorwaerts:
+            fehlt = [label.replace("✔ ", "") for schl, label, _, _ in FELDER["Gesundheit & Ausreise"]
+                     if schl.startswith("ck_") and not h.get(schl)]
+            if fehlt:
+                r = QMessageBox.question(self, "Ausreise-Checkliste",
+                                         "Folgende Punkte sind noch nicht abgehakt:\n\n• " + "\n• ".join(fehlt) +
+                                         "\n\nTrotzdem weiter?")
+                if r != QMessageBox.Yes:
+                    self._kopf()
+                    return
+        self.verlauf.trennen()
+        self._vorher()
+        alt = h.get("status", "")
+        h["status"] = st
+        h.setdefault("verlauf", []).append({"datum": heute(), "text": f"Status: {alt} → {st}"})
+        datumsfelder = {"Selbstauskunft": "sa_datum", "Vorkontrolle": "vk_datum", "Schutzvertrag": "vertrag_datum",
+                        "Transport": "transport_datum", "Nachkontrolle": "nk_datum"}
+        if st in datumsfelder and not h.get(datumsfelder[st]):
+            h[datumsfelder[st]] = heute()
+        self.verlauf.trennen()
+        self._details_zeigen()
+        self._liste_eintrag_neu(h)
+        self.status.emit(f"{h.get('name')}: {st}")
+
+    # ------------------------------------------------------------ Fotos
+    def _fotos_zeigen(self):
+        self.fotos.clear()
+        h = self._hund()
+        if not h:
+            return
+        for i, rel in enumerate(h.get("fotos", [])):
+            img = QImage(str(self.foto_pfad(rel)))
+            pm = QPixmap.fromImage(img.scaled(180, 140, Qt.KeepAspectRatio, Qt.SmoothTransformation)) \
+                if not img.isNull() else pfoten_pixmap(140, "#D8C7B5")
+            it = QListWidgetItem(QIcon(pm), "★ Hauptfoto" if i == 0 else f"Foto {i + 1}")
+            it.setData(Qt.UserRole, rel)
+            self.fotos.addItem(it)
+
+    def fotos_importieren(self):
+        if not self._hund():
+            return
+        pfade, _ = QFileDialog.getOpenFileNames(self, "Fotos importieren", "", BILD_FILTER)
+        if pfade:
+            self._fotos_hinzu(pfade)
+
+    def _fotos_hinzu(self, pfade):
+        h = self._hund()
+        if not h:
+            return
+        self._vorher()
+        for p in pfade:
+            try:
+                h.setdefault("fotos", []).append(foto_uebernehmen(Path(p), self._ordner() / "fotos", h["id"]))
+            except Exception as ex:
+                QMessageBox.warning(self, "Foto", f"{p} konnte nicht übernommen werden:\n{ex}")
+        self._fotos_zeigen()
+        self._kopf()
+        self._liste_eintrag_neu(h)
+        self.status.emit(f"{len(pfade)} Foto(s) importiert")
+
+    def _foto_auswahl(self):
+        it = self.fotos.currentItem()
+        return it.data(Qt.UserRole) if it else None
+
+    def _hauptfoto(self):
+        h, rel = self._hund(), self._foto_auswahl()
+        if h and rel and h["fotos"].index(rel) > 0:
+            self._vorher()
+            h["fotos"].remove(rel)
+            h["fotos"].insert(0, rel)
+            self._fotos_zeigen()
+            self._kopf()
+            self._liste_eintrag_neu(h)
+
+    def _foto_entfernen(self):
+        h, rel = self._hund(), self._foto_auswahl()
+        if h and rel:
+            self._vorher()
+            h["fotos"].remove(rel)     # Datei bleibt liegen -> Rückgängig möglich
+            self._fotos_zeigen()
+            self._kopf()
+            self._liste_eintrag_neu(h)
+
+    def _foto_oeffnen(self):
+        rel = self._foto_auswahl()
+        if rel:
+            import os
+            os.startfile(str(self.foto_pfad(rel)))
+
+    # ------------------------------------------------------------ Verlauf-Einträge
+    def _verlauf_zeigen(self):
+        self.verlaufliste.clear()
+        h = self._hund()
+        for e in reversed(h.get("verlauf", []) if h else []):
+            self.verlaufliste.addItem(f"{e.get('datum', '')}   {e.get('text', '')}")
+
+    def _verlauf_eintrag(self):
+        h = self._hund()
+        t = self.verlauf_text.text().strip()
+        if h and t:
+            self._vorher()
+            h.setdefault("verlauf", []).append({"datum": heute(), "text": t})
+            self.verlauf_text.clear()
+            self._verlauf_zeigen()
+
+    # ------------------------------------------------------------ Hunde
+    def hund_neu(self):
+        name, ok = QInputDialog.getText(self, "Neuer Hund", "Name des Hundes:")
+        if not ok:
+            return
+        self.verlauf.trennen()
+        self._vorher()
+        h = neuer_hund(name.strip() or "Neuer Hund")
+        self.hunde.append(h)
+        self.aktuell_id = h["id"]
+        self.filter.setCurrentIndex(0)
+        self.suche.clear()
+        self._liste_neu()
+        self._details_zeigen()
+        self.reiter.setCurrentIndex(0)
+
+    def hund_loeschen(self):
+        h = self._hund()
+        if not h:
+            return
+        if QMessageBox.question(self, "Löschen", f"„{h.get('name')}“ wirklich aus der Liste löschen?\n"
+                                "(Mit Rückgängig wiederherstellbar, solange die App offen ist.)") != QMessageBox.Yes:
+            return
+        self._vorher()
+        self.hunde = [x for x in self.hunde if x["id"] != h["id"]]
+        self.aktuell_id = None
+        self._liste_neu()
+        self._details_zeigen()
+
+    # ------------------------------------------------------------ Rückgängig
+    def _zustand_setzen(self, z):
+        self.hunde, self.aktuell_id = z
+        self.geaendert = True
+        self._liste_neu()
+        self._details_zeigen()
+        self.a_undo.setEnabled(self.verlauf.kann_rueckgaengig)
+        self.a_redo.setEnabled(self.verlauf.kann_wiederholen)
+        self.titel_geaendert.emit()
+
+    def rueckgaengig(self):
+        z = self.verlauf.rueckgaengig(self._zustand())
+        if z:
+            self._zustand_setzen(z)
+
+    def wiederholen(self):
+        z = self.verlauf.wiederholen(self._zustand())
+        if z:
+            self._zustand_setzen(z)
+
+    # ------------------------------------------------------------ Datei
+    def ist_geaendert(self):
+        return self.geaendert
+
+    def titel(self):
+        return f"{self.TITEL} – {self.pfad.name}{' *' if self.geaendert else ''}"
+
+    def darf_verwerfen(self):
+        if not self.geaendert:
+            return True
+        r = QMessageBox.question(self, "Ungespeicherte Änderungen", "Die Hunde-Daten wurden geändert. Jetzt speichern?",
+                                 QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
+        if r == QMessageBox.Save:
+            return self.speichern()
+        return r == QMessageBox.Discard
+
+    def _laden(self, pfad: Path):
+        try:
+            daten = json.loads(pfad.read_text(encoding="utf-8"))
+        except Exception as ex:
+            QMessageBox.critical(self, "Laden", f"Datei konnte nicht gelesen werden:\n{ex}")
+            return False
+        self.hunde = []
+        for h in daten.get("hunde", []):
+            basis = neuer_hund()
+            basis.update(h)
+            self.hunde.append(basis)
+        self.pfad = pfad
+        self.geaendert = False
+        self.verlauf.leeren()
+        self.aktuell_id = self.hunde[0]["id"] if self.hunde else None
+        self._icons.clear()
+        QSettings(ORG_NAME, APP_NAME).setValue("hunde/datei", str(pfad))
+        self._liste_neu()
+        self._details_zeigen()
+        self.a_undo.setEnabled(False)
+        self.a_redo.setEnabled(False)
+        self.titel_geaendert.emit()
+        self.status.emit(f"Geladen: {pfad} ({len(self.hunde)} Hunde)")
+        return True
+
+    def oeffnen_dialog(self):
+        if not self.darf_verwerfen():
+            return
+        pfad, _ = QFileDialog.getOpenFileName(self, "Hunde-Datei öffnen", str(self._ordner()), "Pfoten-Datei (*.pfoten)")
+        if pfad:
+            self._laden(Path(pfad))
+
+    def oeffnen(self, pfad, frage=True):
+        if frage and not self.darf_verwerfen():
+            return False
+        return self._laden(Path(pfad))
+
+    def neu(self):
+        if not self.darf_verwerfen():
+            return
+        pfad, _ = QFileDialog.getSaveFileName(self, "Neue Hunde-Datei anlegen", str(self._ordner() / "Neue Liste.pfoten"),
+                                              "Pfoten-Datei (*.pfoten)")
+        if not pfad:
+            return
+        self.hunde, self.aktuell_id, self.pfad = [], None, Path(pfad)
+        self.verlauf.leeren()
+        self.geaendert = True
+        self.speichern()
+        self._liste_neu()
+        self._details_zeigen()
+
+    def speichern(self):
+        return self._schreibe(self.pfad)
+
+    def speichern_unter(self):
+        pfad, _ = QFileDialog.getSaveFileName(self, "Hunde-Datei speichern unter", str(self.pfad),
+                                              "Pfoten-Datei (*.pfoten)")
+        if not pfad:
+            return False
+        neu = Path(pfad)
+        if neu.parent.resolve() != self._ordner().resolve():
+            # Fotos mitnehmen
+            (neu.parent / "fotos").mkdir(parents=True, exist_ok=True)
+            for h in self.hunde:
+                for rel in h.get("fotos", []):
+                    q = self.foto_pfad(rel)
+                    z = neu.parent / rel
+                    if q.exists() and not z.exists():
+                        shutil.copy2(q, z)
+        if self._schreibe(neu):
+            self.pfad = neu
+            self._icons.clear()
+            QSettings(ORG_NAME, APP_NAME).setValue("hunde/datei", str(neu))
+            self.titel_geaendert.emit()
+            return True
+        return False
+
+    def _schreibe(self, pfad: Path):
+        try:
+            pfad.parent.mkdir(parents=True, exist_ok=True)
+            tmp = pfad.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"format": "Pfoten App", "version": 1, "gespeichert": dt.datetime.now().isoformat(
+                timespec="seconds"), "hunde": self.hunde}, ensure_ascii=False, indent=1), encoding="utf-8")
+            if pfad.exists():
+                shutil.copy2(pfad, pfad.with_suffix(".pfoten.bak"))
+            tmp.replace(pfad)
+        except Exception as ex:
+            QMessageBox.critical(self, "Speichern", f"Fehler beim Speichern:\n{ex}")
+            return False
+        self.geaendert = False
+        QSettings(ORG_NAME, APP_NAME).setValue("hunde/datei", str(pfad))
+        self.titel_geaendert.emit()
+        self.status.emit(f"Gespeichert: {pfad}")
+        return True
+
+    # ------------------------------------------------------------ Excel
+    def excel_export(self):
+        pfad, _ = QFileDialog.getSaveFileName(self, "Excel-Export", str(self._ordner() / f"Hunde_{dt.date.today()}.xlsx"),
+                                              "Excel (*.xlsx)")
+        if not pfad:
+            return
+        import openpyxl
+        from openpyxl.styles import Alignment, Font, PatternFill
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Hunde"
+        spalten = [("status", "Status")] + [(k, l.replace("✔ ", "")) for k, l, _, _ in ALLE_FELDER]
+        ws.append([l for _, l in spalten] + ["ID"])
+        for h in self.hunde:
+            zeile = []
+            for k, _ in spalten:
+                v = h.get(k, "")
+                zeile.append("ja" if v is True else ("nein" if v is False else v))
+            ws.append(zeile + [h["id"]])
+        for c in ws[1]:
+            c.font = Font(bold=True, color="FFFFFF")
+            c.fill = PatternFill("solid", fgColor=FARBE[1:])
+            c.alignment = Alignment(wrap_text=True, vertical="center")
+        for i, (k, l) in enumerate(spalten + [("id", "ID")], start=1):
+            ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width = 40 if k in (
+                "beschreibung", "gesundheit", "notizen", "int_adresse") else max(12, min(len(l) + 2, 28))
+        ws.freeze_panes = "C2"
+        ws.auto_filter.ref = ws.dimensions
+        try:
+            wb.save(pfad)
+        except PermissionError:
+            QMessageBox.critical(self, "Excel", "Die Datei ist vermutlich in Excel geöffnet.")
+            return
+        self.status.emit(f"Excel-Datei gespeichert: {pfad}")
+        QMessageBox.information(self, "Excel-Export", f"{len(self.hunde)} Hunde exportiert:\n{pfad}")
+
+    def excel_import(self):
+        pfad, _ = QFileDialog.getOpenFileName(self, "Excel-Import", str(self._ordner()), "Excel (*.xlsx *.xlsm *.csv)")
+        if not pfad:
+            return
+        from .tabellen import lade_mappe
+        try:
+            gitter = next(iter(lade_mappe(pfad, werte=True).values()))
+        except Exception as ex:
+            QMessageBox.critical(self, "Excel-Import", f"Datei konnte nicht gelesen werden:\n{ex}")
+            return
+        if len(gitter) < 2:
+            QMessageBox.information(self, "Excel-Import", "Die Tabelle enthält keine Daten.")
+            return
+        nach_label = {l.replace("✔ ", "").lower(): k for k, l, _, _ in ALLE_FELDER}
+        nach_label.update({k.lower(): k for k, _, _, _ in ALLE_FELDER})
+        nach_label.update({"status": "status", "id": "id", "hund": "name", "chip": "chip", "chipnummer": "chip"})
+        typen = {k: t for k, _, t, _ in ALLE_FELDER}
+        kopf = [nach_label.get(str(x).strip().lower()) for x in gitter[0]]
+        if "name" not in kopf:
+            QMessageBox.warning(self, "Excel-Import", "Es wurde keine Spalte „Name“ gefunden.\n"
+                                "Tipp: Zuerst „Excel-Export“ machen und diese Tabelle als Vorlage nutzen.")
+            return
+        self._vorher()
+        neu = aktualisiert = 0
+        nach_id = {h["id"]: h for h in self.hunde}
+        nach_chip = {h["chip"]: h for h in self.hunde if h.get("chip")}
+        for zeile in gitter[1:]:
+            werte = {k: (zeile[i] if i < len(zeile) else "") for i, k in enumerate(kopf) if k}
+            if not str(werte.get("name", "")).strip():
+                continue
+            h = nach_id.get(werte.get("id")) or nach_chip.get(werte.get("chip") or "-")
+            if h is None:
+                h = neuer_hund(werte["name"])
+                self.hunde.append(h)
+                neu += 1
+            else:
+                aktualisiert += 1
+            for k, v in werte.items():
+                if k == "id":
+                    continue
+                if typen.get(k) == "bool":
+                    v = str(v).strip().lower() in ("ja", "x", "1", "true", "wahr", "yes")
+                if k == "status" and v not in ALLE_STATUS:
+                    continue
+                h[k] = v
+        self._liste_neu()
+        self._details_zeigen()
+        QMessageBox.information(self, "Excel-Import", f"{neu} Hunde neu angelegt, {aktualisiert} aktualisiert.")
+
+    # ------------------------------------------------------------ Dokumente
+    def _listen_html(self):
+        hunde = [h for h in self.hunde if self._sichtbar(h)]
+        return vorlagen.hundeliste(hunde, self.filter.currentText())
+
+    def _bild_fuer_dokument(self, h, max_px=700):
+        if not h.get("fotos"):
+            return {}, None
+        img = QImage(str(self.foto_pfad(h["fotos"][0])))
+        if img.isNull():
+            return {}, None
+        if img.width() > max_px:
+            img = img.scaledToWidth(max_px, Qt.SmoothTransformation)
+        name = f"foto_{h['id']}.png"
+        return {name: img}, (name, img.width(), img.height())
+
+    def _dokument(self, art):
+        verein = vereinsdaten()
+        if art == "transport":
+            hunde = [h for h in self.hunde if h.get("status") in ("Ausreise", "Transport")]
+            if not hunde:
+                QMessageBox.information(self, "Transportliste", "Kein Hund hat den Status „Ausreise“ oder „Transport“.")
+                return
+            self.dokument_erstellen.emit(vorlagen.transportliste(hunde, verein), "Transportliste", {})
+            return
+        h = self._hund()
+        if not h:
+            QMessageBox.information(self, "Dokument", "Bitte zuerst links einen Hund auswählen.")
+            return
+        if art != "selbstauskunft" and not verein.get("name"):
+            if QMessageBox.question(self, "Vereinsdaten", "Es sind noch keine Vereinsdaten hinterlegt. "
+                                    "Jetzt eintragen?") == QMessageBox.Yes:
+                VereinDialog(self).exec()
+                verein = vereinsdaten()
+        bilder, foto = self._bild_fuer_dokument(h)
+        name = h.get("name") or "Hund"
+        if art == "steckbrief":
+            self.dokument_erstellen.emit(vorlagen.steckbrief(h, verein, foto), f"Steckbrief {name}", bilder)
+        elif art == "vertrag":
+            self.dokument_erstellen.emit(vorlagen.schutzvertrag(h, verein), f"Schutzvertrag {name}", {})
+        elif art == "selbstauskunft":
+            self.dokument_erstellen.emit(vorlagen.selbstauskunft(h, verein), f"Selbstauskunft {name}", {})
