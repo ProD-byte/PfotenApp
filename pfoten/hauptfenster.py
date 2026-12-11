@@ -44,6 +44,8 @@ class Hauptfenster(QMainWindow):
         self.setCentralWidget(self.tabs)
 
         self.hunde.dokument_erstellen.connect(self._dokument_aus_vorlage)
+        self.hunde.docx_bearbeiten.connect(self._docx_bearbeiten)
+        self.hunde.datei_anzeigen.connect(self.oeffnen)
         self.konverter.oeffne_datei.connect(self.oeffnen)
 
         self._menue()
@@ -158,6 +160,11 @@ class Hauptfenster(QMainWindow):
         self.tabs.setCurrentWidget(self.dokumente)
         if self.dokumente.neu(frage=True, html=html, titel=titel, bilder=bilder):
             self.statusBar().showMessage(f"„{titel}“ erstellt – jetzt anpassen, speichern (Word/PDF) oder drucken.", 10000)
+
+    def _docx_bearbeiten(self, pfad, titel):
+        self.tabs.setCurrentWidget(self.dokumente)
+        if self.dokumente.oeffnen_als_neu(pfad, titel):
+            self.statusBar().showMessage(f"„{titel}“ ausgefüllt – jetzt anpassen, speichern oder drucken.", 10000)
 
     # ------------------------------------------------------------------ Sonstiges
     def _titel(self):

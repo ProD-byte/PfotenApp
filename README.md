@@ -18,6 +18,16 @@ Word-, PDF- und Excel-Dateien. **Läuft komplett ohne Microsoft Office und ohne 
 | 📊 **Tabellen** | Excel-Dateien (.xlsx, .xlsm, .csv) öffnen, bearbeiten, speichern (Formatierung und Formeln bleiben erhalten). |
 | 🔄 **Konvertieren** | Word → PDF, PDF → Word, Excel → PDF, Bilder → PDF, PDF → Bilder (Stapelverarbeitung). |
 
+### Eigene Vorlagen und Sammel-PDF (Bereich Hunde)
+
+- **🧩 Eigene Vorlage:** Eine normale Word-Datei mit Platzhaltern in geschweiften Klammern, z. B. `{Name}`,
+  `{Chipnummer}`, `{Geschlecht}`, `{Verein}`, `{Datum}` oder `{Foto}` (setzt das Hauptfoto ein). Die App füllt
+  sie für den gewählten Hund aus: im Editor öffnen, als PDF oder als Word speichern. Formatierung, Kopf- und
+  Fußzeilen der Vorlage bleiben erhalten. Vorlagen liegen im Ordner `daten\vorlagen\`; eine Beispielvorlage wird
+  automatisch angelegt. „Platzhalter anzeigen“ listet alle Namen (Doppelklick kopiert).
+- **📚 Sammel-PDF:** Steckbrief, Schutzvertrag, Selbstauskunft oder eine eigene Vorlage für viele Hunde auf
+  einmal – angezeigte, alle offenen oder alle Hunde – als eine PDF, jeder Hund auf neuer Seite.
+
 In allen Bereichen funktionieren **Rückgängig (Strg+Z)**, **Wiederherstellen (Strg+Y)**, **Drucken (Strg+P)**,
 **Druckvorschau (Strg+Umschalt+P)** sowie **Speichern (Strg+S)** und **Laden (Strg+O)**.
 
@@ -41,6 +51,6 @@ In allen Bereichen funktionieren **Rückgängig (Strg+Z)**, **Wiederherstellen (
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python pfoten_app.py
-.venv\Scripts\python tests\selbsttest.py      # Selbsttest (45 Prüfungen)
+.venv\Scripts\python tests\selbsttest.py      # Selbsttest (58 Prüfungen)
 .venv\Scripts\pyinstaller PfotenApp.spec       # eigenständige .exe bauen
 ```

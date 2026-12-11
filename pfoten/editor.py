@@ -428,6 +428,17 @@ class DokumentBereich(QWidget):
         self.titel_geaendert.emit()
         return True
 
+    def oeffnen_als_neu(self, pfad, titel) -> bool:
+        """Ausgefüllte Vorlage öffnen; Speichern fragt nach einem neuen Namen."""
+        if not self.darf_verwerfen():
+            return False
+        if not self.oeffnen(pfad, frage=False):
+            return False
+        self.pfad = None
+        self._vorschlag = titel
+        self.titel_geaendert.emit()
+        return True
+
     def oeffnen_dialog(self):
         if not self.darf_verwerfen():
             return

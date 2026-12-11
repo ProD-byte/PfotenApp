@@ -286,6 +286,8 @@ class HundeBereich(QWidget):
     titel_geaendert = Signal()
     status = Signal(str)
     dokument_erstellen = Signal(str, str, dict)    # html, titel, bilder
+    docx_bearbeiten = Signal(str, str)             # ausgefüllte docx, titel
+    datei_anzeigen = Signal(str)                   # fertige Datei in der App öffnen
     TITEL = "Hunde"
     STANDARD = DATEN / "hunde.pfoten"
 
@@ -333,6 +335,8 @@ class HundeBereich(QWidget):
         akt("📝 Schutzvertrag", lambda: self._dokument("vertrag"), "Schutzvertrag mit den Daten ausfüllen")
         akt("📋 Selbstauskunft", lambda: self._dokument("selbstauskunft"), "Selbstauskunft-Formular für Interessenten")
         akt("🚐 Transportliste", lambda: self._dokument("transport"), "Liste aller Hunde in Ausreise/Transport")
+        akt("🧩 Eigene Vorlage", self.eigene_vorlage, "Eigene Word-Vorlage mit Platzhaltern wie {Name} ausfüllen")
+        akt("📚 Sammel-PDF", self.sammel_pdf, "Ein Dokument für viele Hunde – alles in einer PDF")
         tb.addSeparator()
         akt("📊 Excel-Export", self.excel_export, "Alle Hunde als Excel-Tabelle speichern")
         akt("📥 Excel-Import", self.excel_import, "Hunde aus einer Excel-Tabelle übernehmen")
@@ -1069,6 +1073,32 @@ class HundeBereich(QWidget):
             img = img.scaledToWidth(max_px, Qt.SmoothTransformation)
         name = f"foto_{h['id']}.png"
         return {name: img}, (name, img.width(), img.height())
+
+    def eigene_vorlage(self):
+        from .eigene_vorlagen import VorlagenDialog
+        if not self._hund():
+            QMessageBox.information(self, "Eigene Vorlage", "Bitte zuerst links einen Hund auswählen.")
+            return
+        dlg = VorlagenDialog(self, self)
+        if not dlg.exec() or not dlg.ergebnis:
+            return
+        art, ziel, titel = dlg.ergebnis
+        if art == "editor":
+            self.docx_bearbeiten.emit(str(ziel), titel)
+        else:
+            self.status.emit(f"Gespeichert: {ziel}")
+            if QMessageBox.question(self, "Fertig", f"Gespeichert:\n{ziel}\n\nJetzt in der App anzeigen?") == QMessageBox.Yes:
+                self.datei_anzeigen.emit(str(ziel))
+
+    def sammel_pdf(self):
+        from .eigene_vorlagen import SammelDialog
+        if not self.hunde:
+            QMessageBox.information(self, "Sammel-PDF", "Es sind noch keine Hunde angelegt.")
+            return
+        dlg = SammelDialog(self, self)
+        if dlg.exec() and dlg.ziel:
+            self.status.emit(f"Sammel-PDF erstellt: {dlg.ziel}")
+            self.datei_anzeigen.emit(str(dlg.ziel))
 
     def _dokument(self, art):
         verein = vereinsdaten()

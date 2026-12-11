@@ -39,7 +39,7 @@ def steckbrief(h, verein, foto):
     bild = ""
     if foto:
         name, b, hoehe = foto
-        breite = min(b, 420)
+        breite = min(b, 300)
         bild = (f'<p style="text-align:center"><img src="{name}" width="{breite}" '
                 f'height="{int(hoehe * breite / max(b, 1))}"></p>')
     geschl = h.get("geschlecht", "")
@@ -58,22 +58,25 @@ def steckbrief(h, verein, foto):
     ])
     kontakt = ""
     if verein.get("name"):
-        kontakt = (f"<h3>Interesse?</h3><p>Bitte melden Sie sich bei <b>{esc(verein['name'])}</b>"
-                   + (f", Telefon {esc(verein['telefon'])}" if verein.get("telefon") else "")
-                   + (f", E-Mail {esc(verein['email'])}" if verein.get("email") else "") + ".</p>")
+        satz = (f"Bitte melden Sie sich bei {verein['name']}"
+                + (f", Telefon {verein['telefon']}" if verein.get("telefon") else "")
+                + (f", E-Mail {verein['email']}" if verein.get("email") else ""))
+        if not satz.endswith("."):
+            satz += "."
+        kontakt = f"<p style='margin-top:8px'><b>Interesse?</b> {esc(satz)}</p>"
     return f"""
 {_verein_kopf(verein)}
 <h1 style="text-align:center; color:{FARBE}">{esc(h.get('name', ''))} {'♂' if geschl == 'Rüde' else '♀' if geschl == 'Hündin' else ''}</h1>
 <p style="text-align:center; font-size:13pt"><i>sucht ein liebevolles Zuhause</i></p>
 {bild}
-<h3>Steckbrief</h3>
+<h3 style="margin-top:6px; margin-bottom:4px">Steckbrief</h3>
 {eckdaten}
-<h3>Über mich</h3>
-<p>{_v(h, 'beschreibung', 'Hier eine Beschreibung des Wesens eintragen …')}</p>
-<h3>Gesundheit</h3>
-<p>{_v(h, 'gesundheit', 'Der Hund reist geimpft, gechippt, entwurmt und mit EU-Heimtierausweis aus.')}</p>
-<p>Mittelmeercheck: {_v(h, 'mmk_ergebnis', 'wird vor Ausreise gemacht')}</p>
-<p>Die Vermittlung erfolgt nur mit Vorkontrolle und Schutzvertrag.</p>
+<h3 style="margin-top:10px; margin-bottom:2px">Über mich</h3>
+<p style="margin:0">{_v(h, 'beschreibung', 'Hier eine Beschreibung des Wesens eintragen …')}</p>
+<h3 style="margin-top:10px; margin-bottom:2px">Gesundheit</h3>
+<p style="margin:0">{_v(h, 'gesundheit', 'Der Hund reist geimpft, gechippt, entwurmt und mit EU-Heimtierausweis aus.')}
+Mittelmeercheck: {_v(h, 'mmk_ergebnis', 'wird vor Ausreise gemacht')}.
+Die Vermittlung erfolgt nur mit Vorkontrolle und Schutzvertrag.</p>
 {kontakt}
 """
 

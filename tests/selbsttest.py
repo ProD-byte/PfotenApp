@@ -15,6 +15,8 @@ from PIL import Image
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 app = QApplication(sys.argv)
+import pfoten.gemeinsam as _g
+_g.ORG_NAME = "PfotenAppSelbsttest"      # echte Einstellungen der App nicht anfassen
 # Dialoge im Test nicht blockieren lassen
 for name in ("information", "warning", "critical"):
     setattr(QMessageBox, name, staticmethod(lambda *a, **k: print("  [Dialog]", a[1] if len(a) > 1 else "", "|",
@@ -232,6 +234,51 @@ hb.excel_export()
 QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (str(T / "hunde_export.xlsx"), ""))
 hb.excel_import()
 pruefe("Hunde Excel Export+Import (kein Duplikat)", len(hb.hunde) == 1)
+
+# Eigene Vorlagen mit Platzhaltern
+from pfoten import eigene_vorlagen as ev
+vd = docx.Document()
+p = vd.add_paragraph("Hund: ")
+p.add_run("{Na").bold = True          # Platzhalter absichtlich auf Läufe verteilt (wie Word das oft macht)
+p.add_run("me}, Chip {chipnummer}, Kastriert: {Kastriert}, Verein: {Verein}, {Unbekannt}")
+vd.add_paragraph("{Foto}")
+vd.sections[0].footer.paragraphs[0].text = "Fußzeile {Name}"
+vpfad = T / "vorlage.docx"
+vd.save(vpfad)
+h0 = hb.hunde[0]
+werte = ev.werte_fuer(h0, {"name": "Pfotenhilfe Rumänien e.V."})
+unb = ev.docx_ausfuellen(vpfad, T / "vorlage_aus.docx", werte, hb.foto_pfad(h0["fotos"][0]))
+da = docx.Document(T / "vorlage_aus.docx")
+txt = da.paragraphs[0].text
+pruefe("Vorlage: Platzhalter über Läufe", txt.startswith("Hund: Bella, Chip 642093100123456, Kastriert: nein, "
+                                                          "Verein: Pfotenhilfe Rumänien e.V."), txt)
+pruefe("Vorlage: Formatierung bleibt", da.paragraphs[0].runs[1].bold and da.paragraphs[0].runs[1].text == "Bella")
+pruefe("Vorlage: unbekannte gemeldet", unb == {"Unbekannt"} and "{Unbekannt}" in txt)
+pruefe("Vorlage: Foto eingesetzt", len(da.inline_shapes) == 1)
+pruefe("Vorlage: Fußzeile", da.sections[0].footer.paragraphs[0].text == "Fußzeile Bella")
+ev.vorlage_zu_pdf(vpfad, T / "vorlage_aus.pdf", werte, hb.foto_pfad(h0["fotos"][0]))
+with fitz.open(T / "vorlage_aus.pdf") as p:
+    pruefe("Vorlage → PDF", "Bella" in p[0].get_text() and len(p[0].get_images()) == 1)
+ordner = ev.vorlagen_ordner(hb)
+pruefe("Beispielvorlage angelegt", (ordner / "Beispiel-Steckbrief.docx").exists())
+ev.docx_ausfuellen(ordner / "Beispiel-Steckbrief.docx", T / "beispiel_aus.docx", werte, None)
+pruefe("Beispielvorlage ohne Restplatzhalter",
+       "{" not in "\n".join(p.text for p in ev._alle_absaetze(docx.Document(T / "beispiel_aus.docx"))))
+ed.feld.document().setModified(False)
+ed.oeffnen_als_neu(T / "vorlage_aus.docx", "Vorlage – Bella")
+pruefe("Vorlage im Editor", "Bella" in ed.feld.toPlainText() and ed.pfad is None)
+ed.feld.document().setModified(False)
+
+# Sammel-PDF
+QInputDialog.getText = staticmethod(lambda *a, **k: ("Max", True))
+hb.hund_neu()
+for art, erwartet in (("steckbrief", "Max"), ("vertrag", "Schutzvertrag"), (str(ordner / "Beispiel-Steckbrief.docx"), "Max")):
+    ziel = T / f"sammel_{len(art)}.pdf"
+    fehler_s = ev.erstelle_sammel_pdf(hb, hb.hunde, art, ziel)
+    with fitz.open(ziel) as p:
+        alle = "".join(s.get_text() for s in p)
+        pruefe(f"Sammel-PDF {Path(art).stem}", fehler_s == [] and "Bella" in alle and erwartet in alle,
+               f"{len(p)} Seiten")
 
 # Screenshots
 for i, name in enumerate(["hunde", "dokumente", "pdf", "tabellen", "konverter"]):
