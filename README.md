@@ -33,7 +33,10 @@ In allen Bereichen funktionieren **Rückgängig (Strg+Z)**, **Wiederherstellen (
 
 ## Daten
 
-- Hunde-Daten: `daten\hunde.pfoten` (JSON) plus Ordner `daten\fotos\`. Beim Speichern wird eine `.bak`-Kopie angelegt.
+- Hunde-Daten: `daten\hunde.pfoten` (JSON) plus Ordner `daten\fotos\`.
+- Fotos werden beim Import automatisch einheitlich auf 4:3 (max. 1200 × 900 px) zugeschnitten; bei Hochformat etwas
+  oberhalb der Mitte, wo meist der Kopf ist. Das Original liegt in `daten\fotos\original\`, mit
+  „✂ Zuschnitt anpassen“ lässt sich der Ausschnitt jederzeit neu wählen (auch rückgängig). Beim Speichern wird eine `.bak`-Kopie angelegt.
 - Mit „Speichern unter“ lässt sich die Hunde-Datei samt Fotos an einen anderen Ort legen (z. B. Vereins-Laufwerk).
 
 ## Grenzen
@@ -51,6 +54,6 @@ In allen Bereichen funktionieren **Rückgängig (Strg+Z)**, **Wiederherstellen (
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python pfoten_app.py
-.venv\Scripts\python tests\selbsttest.py      # Selbsttest (58 Prüfungen)
+.venv\Scripts\python tests\selbsttest.py      # Selbsttest (64 Prüfungen)
 .venv\Scripts\pyinstaller PfotenApp.spec       # eigenständige .exe bauen
 ```

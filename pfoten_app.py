@@ -65,6 +65,15 @@ def main():
     app.setApplicationName(APP_NAME)
     app.setOrganizationName(ORG_NAME)
     app.setStyle("Fusion")
+    # Standard-Knöpfe und Druckdialoge auf Deutsch
+    from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
+    QLocale.setDefault(QLocale(QLocale.German, QLocale.Germany))
+    app._uebersetzer = []
+    for name in ("qtbase_de", "qt_de"):
+        t = QTranslator(app)
+        if t.load(name, QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
+            app.installTranslator(t)
+            app._uebersetzer.append(t)
     app.setWindowIcon(pfoten_icon())
     app.setStyleSheet(STIL)
 

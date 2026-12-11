@@ -235,6 +235,31 @@ QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (str(T / "hunde_expor
 hb.excel_import()
 pruefe("Hunde Excel Export+Import (kein Duplikat)", len(hb.hunde) == 1)
 
+# Foto-Zuschnitt
+from PIL import Image as _I
+hoch = T / "hochformat.jpg"
+_I.new("RGB", (900, 1600), (90, 140, 200)).save(hoch)
+quer = T / "panorama.png"
+_I.new("RGBA", (3000, 1000), (0, 0, 0, 0)).save(quer)
+hb._fotos_hinzu([str(hoch), str(quer)])
+f_hoch, f_quer = hb.hunde[0]["fotos"][-2:]
+for rel in (f_hoch, f_quer):
+    with _I.open(hb.foto_pfad(rel)) as im:
+        pruefe(f"Zuschnitt 4:3 ({rel[-12:]})", abs(im.width / im.height - 4 / 3) < 0.01, f"{im.size}")
+    pruefe("Original aufbewahrt", (hb.foto_pfad(rel).parent / "original" / Path(rel).name).exists())
+from pfoten.hunde import ZuschnittDialog
+hb.fotos.setCurrentRow(len(hb.hunde[0]["fotos"]) - 2)
+ZuschnittDialog.exec = lambda self: (self.regler.setValue(50), self.ansicht.rahmen.moveTop(0), True)[-1]
+hb._foto_zuschneiden()
+neu_rel = hb.hunde[0]["fotos"][-2]
+with _I.open(hb.foto_pfad(neu_rel)) as im:
+    pruefe("Zuschnitt anpassen", neu_rel != f_hoch and abs(im.width / im.height - 4 / 3) < 0.01 and im.width == 450,
+           f"{im.size}")
+hb.rueckgaengig()
+pruefe("Zuschnitt rückgängig", hb.hunde[0]["fotos"][-2] == f_hoch)
+hb.hunde[0]["fotos"] = hb.hunde[0]["fotos"][:-2]
+hb._fotos_zeigen()
+
 # Eigene Vorlagen mit Platzhaltern
 from pfoten import eigene_vorlagen as ev
 vd = docx.Document()

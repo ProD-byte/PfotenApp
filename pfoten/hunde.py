@@ -231,25 +231,186 @@ class VereinDialog(QDialog):
 # --------------------------------------------------------------------------- #
 # Fotos
 # --------------------------------------------------------------------------- #
+FOTO_BREITE, FOTO_HOEHE = 1200, 900          # einheitliches Format 4:3 (Querformat)
+FOTO_VERHAELTNIS = FOTO_BREITE / FOTO_HOEHE
+
+
+def _bild_laden(quelle):
+    """Bild öffnen, nach EXIF drehen (Handyfotos), Transparenz auf Weiß."""
+    from PIL import Image, ImageOps
+    with Image.open(quelle) as roh:
+        im = ImageOps.exif_transpose(roh)
+        if im.mode not in ("RGB", "L"):
+            hg = Image.new("RGB", im.size, "white")
+            hg.paste(im, mask=im.convert("RGBA").split()[-1])
+            im = hg
+        return im.convert("RGB")
+
+
+def automatischer_zuschnitt(breite: int, hoehe: int) -> tuple[int, int, int, int]:
+    """Größtmöglicher 4:3-Ausschnitt. Bei Hochformat etwas oberhalb der Mitte,
+    weil Kopf und Gesicht des Hundes meist dort sind."""
+    if breite / hoehe > FOTO_VERHAELTNIS:          # zu breit -> links/rechts abschneiden
+        b = round(hoehe * FOTO_VERHAELTNIS)
+        x = (breite - b) // 2
+        return x, 0, x + b, hoehe
+    h = round(breite / FOTO_VERHAELTNIS)             # zu hoch -> oben/unten abschneiden
+    y = round((hoehe - h) * 0.35)
+    return 0, y, breite, y + h
+
+
+def _zuschnitt_speichern(im, box, ziel: Path):
+    from PIL import Image
+    teil = im.crop(box)
+    if teil.width > FOTO_BREITE:
+        teil = teil.resize((FOTO_BREITE, FOTO_HOEHE), Image.LANCZOS)
+    teil.save(ziel, "JPEG", quality=88)
+
+
 def foto_uebernehmen(quelle: Path, zielordner: Path, hund_id: str) -> str:
-    """Kopiert (und verkleinert) ein Foto in den Datenordner. Gibt den relativen Pfad zurück."""
-    zielordner.mkdir(parents=True, exist_ok=True)
+    """Übernimmt ein Foto: das Original wird (verkleinert) unter fotos/original
+    aufbewahrt, in der App wird ein einheitlicher 4:3-Zuschnitt verwendet.
+    Gibt den relativen Pfad zurück."""
+    (zielordner / "original").mkdir(parents=True, exist_ok=True)
     name = f"{hund_id}_{uuid.uuid4().hex[:8]}.jpg"
     ziel = zielordner / name
     try:
-        from PIL import Image, ImageOps
-        with Image.open(quelle) as im:
-            im = ImageOps.exif_transpose(im)
-            im.thumbnail((1800, 1800))
-            if im.mode not in ("RGB", "L"):
-                hg = Image.new("RGB", im.size, "white")
-                hg.paste(im, mask=im.convert("RGBA").split()[-1])
-                im = hg
-            im.convert("RGB").save(ziel, "JPEG", quality=88)
+        im = _bild_laden(quelle)
+        orig = im.copy()
+        orig.thumbnail((2400, 2400))
+        orig.save(zielordner / "original" / name, "JPEG", quality=90)
+        _zuschnitt_speichern(orig, automatischer_zuschnitt(*orig.size), ziel)
     except Exception:
         ziel = zielordner / (name[:-4] + quelle.suffix.lower())
         shutil.copy2(quelle, ziel)
     return f"fotos/{ziel.name}"
+
+
+def neu_zuschneiden(original: Path, box, zielordner: Path, hund_id: str) -> str:
+    """Neuen Zuschnitt aus dem Original erstellen (neuer Dateiname -> Rückgängig bleibt möglich)."""
+    name = f"{hund_id}_{uuid.uuid4().hex[:8]}.jpg"
+    im = _bild_laden(original)
+    _zuschnitt_speichern(im, box, zielordner / name)
+    orig_kopie = zielordner / "original" / name
+    if not orig_kopie.exists():
+        shutil.copy2(original, orig_kopie)
+    return f"fotos/{name}"
+
+
+class ZuschnittAnsicht(QLabel):
+    """Zeigt das Original mit einem verschiebbaren 4:3-Rahmen."""
+    geaendert = Signal()
+    rad = Signal(int)
+
+    def __init__(self, pfad: Path):
+        super().__init__()
+        self.bild = QImage(str(pfad))
+        self.massstab = min(820 / self.bild.width(), 560 / self.bild.height(), 1.0)
+        self.anzeige = QPixmap.fromImage(self.bild.scaled(int(self.bild.width() * self.massstab),
+                                                          int(self.bild.height() * self.massstab),
+                                                          Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.setFixedSize(self.anzeige.size())
+        x0, y0, x1, y1 = automatischer_zuschnitt(self.bild.width(), self.bild.height())
+        self.rahmen = QRectF(x0, y0, x1 - x0, y1 - y0)    # in Originalpixeln
+        self.groesse_max = self.rahmen.width()
+        self._zieh = None
+        self.setCursor(Qt.OpenHandCursor)
+
+    def groesse(self, anteil: float):
+        mitte = self.rahmen.center()
+        b = self.groesse_max * anteil
+        self.rahmen = QRectF(0, 0, b, b / FOTO_VERHAELTNIS)
+        self.rahmen.moveCenter(mitte)
+        self._begrenzen()
+
+    def _begrenzen(self):
+        r = self.rahmen
+        r.moveLeft(max(0, min(r.left(), self.bild.width() - r.width())))
+        r.moveTop(max(0, min(r.top(), self.bild.height() - r.height())))
+        self.update()
+        self.geaendert.emit()
+
+    def box(self):
+        r = self.rahmen
+        return int(r.left()), int(r.top()), int(r.right()), int(r.bottom())
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self.anzeige)
+        s = self.massstab
+        r = QRectF(self.rahmen.left() * s, self.rahmen.top() * s, self.rahmen.width() * s, self.rahmen.height() * s)
+        abdunkeln = QColor(0, 0, 0, 140)
+        w, h = self.width(), self.height()
+        p.fillRect(QRectF(0, 0, w, r.top()), abdunkeln)
+        p.fillRect(QRectF(0, r.bottom(), w, h - r.bottom()), abdunkeln)
+        p.fillRect(QRectF(0, r.top(), r.left(), r.height()), abdunkeln)
+        p.fillRect(QRectF(r.right(), r.top(), w - r.right(), r.height()), abdunkeln)
+        p.setPen(QPen(QColor("white"), 2))
+        p.drawRect(r)
+        p.setPen(QPen(QColor(255, 255, 255, 110), 1))
+        for i in (1, 2):                                   # Drittel-Linien als Hilfe
+            p.drawLine(int(r.left() + r.width() * i / 3), int(r.top()), int(r.left() + r.width() * i / 3), int(r.bottom()))
+            p.drawLine(int(r.left()), int(r.top() + r.height() * i / 3), int(r.right()), int(r.top() + r.height() * i / 3))
+        p.end()
+
+    def mousePressEvent(self, e):
+        self._zieh = e.position()
+        self.setCursor(Qt.ClosedHandCursor)
+
+    def mouseMoveEvent(self, e):
+        if self._zieh is not None:
+            d = (e.position() - self._zieh) / self.massstab
+            self._zieh = e.position()
+            self.rahmen.translate(d.x(), d.y())
+            self._begrenzen()
+
+    def mouseReleaseEvent(self, _):
+        self._zieh = None
+        self.setCursor(Qt.OpenHandCursor)
+
+    def wheelEvent(self, e):
+        self.rad.emit(e.angleDelta().y())
+
+
+class ZuschnittDialog(QDialog):
+    def __init__(self, original: Path, parent=None):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QSlider
+        self.setWindowTitle("Zuschnitt anpassen")
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel("Rahmen mit der Maus verschieben, mit dem Regler (oder Mausrad) vergrößern/verkleinern. "
+                             "Das Foto wird im Format 4:3 gespeichert."))
+        self.ansicht = ZuschnittAnsicht(original)
+        lay.addWidget(self.ansicht, 0, Qt.AlignCenter)
+        zeile = QHBoxLayout()
+        zeile.addWidget(QLabel("Ausschnitt:"))
+        self.regler = QSlider(Qt.Horizontal)
+        self.regler.setRange(25, 100)
+        self.regler.setValue(100)
+        self.regler.valueChanged.connect(lambda v: self.ansicht.groesse(v / 100))
+        zeile.addWidget(self.regler, 1)
+        b = QPushButton("Automatisch")
+        b.clicked.connect(self._auto)
+        zeile.addWidget(b)
+        lay.addLayout(zeile)
+        self.ansicht.rad.connect(self._rad)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText("Zuschneiden")
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def _rad(self, delta):
+        self.regler.setValue(self.regler.value() + (5 if delta < 0 else -5))
+
+    def _auto(self):
+        a = self.ansicht
+        x0, y0, x1, y1 = automatischer_zuschnitt(a.bild.width(), a.bild.height())
+        a.rahmen = QRectF(x0, y0, x1 - x0, y1 - y0)
+        self.regler.blockSignals(True)
+        self.regler.setValue(100)
+        self.regler.blockSignals(False)
+        a.update()
 
 
 class FotoListe(QListWidget):
@@ -492,6 +653,7 @@ class HundeBereich(QWidget):
         kn = QHBoxLayout()
         for text, slot in (("🖼 Bilder importieren…", self.fotos_importieren),
                            ("★ Als Hauptfoto", self._hauptfoto),
+                           ("✂ Zuschnitt anpassen", self._foto_zuschneiden),
                            ("Entfernen", self._foto_entfernen),
                            ("Groß ansehen", self._foto_oeffnen)):
             b = QPushButton(text)
@@ -499,8 +661,11 @@ class HundeBereich(QWidget):
             kn.addWidget(b)
         kn.addStretch()
         l.addLayout(kn)
-        l.addWidget(QLabel("Tipp: Fotos einfach aus dem Explorer hierher ziehen. Das erste Foto ist das Hauptfoto "
-                           "(für Liste und Steckbrief)."))
+        tipp = QLabel("Tipp: Fotos einfach aus dem Explorer hierher ziehen. Sie werden automatisch einheitlich "
+                      "auf 4:3 zugeschnitten (mit „Zuschnitt anpassen“ korrigierbar, das Original bleibt erhalten). "
+                      "Das erste Foto ist das Hauptfoto.")
+        tipp.setWordWrap(True)
+        l.addWidget(tipp)
         self.fotos = FotoListe()
         self.fotos.dateien_abgelegt.connect(self._fotos_hinzu)
         self.fotos.itemDoubleClicked.connect(lambda _: self._foto_oeffnen())
@@ -771,6 +936,29 @@ class HundeBereich(QWidget):
     def _foto_auswahl(self):
         it = self.fotos.currentItem()
         return it.data(Qt.UserRole) if it else None
+
+    def _foto_zuschneiden(self):
+        h, rel = self._hund(), self._foto_auswahl()
+        if not (h and rel):
+            QMessageBox.information(self, "Zuschnitt", "Bitte zuerst ein Foto anklicken.")
+            return
+        bild = self.foto_pfad(rel)
+        original = bild.parent / "original" / bild.name
+        if not original.exists():
+            original = bild           # ältere Fotos ohne gespeichertes Original
+        dlg = ZuschnittDialog(original, self)
+        if not dlg.exec():
+            return
+        try:
+            neu = neu_zuschneiden(original, dlg.ansicht.box(), self._ordner() / "fotos", h["id"])
+        except Exception as ex:
+            QMessageBox.critical(self, "Zuschnitt", f"Zuschneiden fehlgeschlagen:\n{ex}")
+            return
+        self._vorher()
+        h["fotos"][h["fotos"].index(rel)] = neu
+        self._fotos_zeigen()
+        self._kopf()
+        self._liste_eintrag_neu(h)
 
     def _hauptfoto(self):
         h, rel = self._hund(), self._foto_auswahl()
