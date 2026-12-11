@@ -1,9 +1,12 @@
 ﻿; Installer der Pfoten App (Inno Setup 6)
-; Bauen:  "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\PfotenApp.iss
+; Bauen:  am einfachsten mit veroeffentlichen.ps1 (setzt die Version), sonst
+;         "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=1.1.0 installer\PfotenApp.iss
 ; Voraussetzung: vorher die App mit PyInstaller nach dist\PfotenApp bauen.
 
 #define AppName "Pfoten App"
-#define AppVersion "1.0.0"
+#ifndef AppVersion
+  #define AppVersion "1.1.0"
+#endif
 #define AppExe "PfotenApp.exe"
 
 [Setup]
@@ -56,6 +59,8 @@ Root: HKA; Subkey: "Software\Classes\PfotenApp.Datei\shell\open\command"; ValueT
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Pfoten App jetzt starten"; Flags: nowait postinstall skipifsilent
+; nach einem automatischen (stillen) Update die App wieder starten
+Filename: "{app}\{#AppExe}"; Flags: nowait postinstall; Check: WizardSilent
 
 [Messages]
 de.WelcomeLabel2=Dieser Assistent installiert [name/ver] auf Ihrem Computer.%n%nDie Pfoten App verwaltet und vermittelt Tierschutzhunde und bearbeitet Word-, PDF- und Excel-Dateien – ohne Microsoft Office und ohne Internet.%n%nIhre Daten werden im Ordner „Dokumente\Pfoten App“ gespeichert und bleiben bei einer Deinstallation erhalten.

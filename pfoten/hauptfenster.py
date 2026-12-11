@@ -15,6 +15,8 @@ from .hunde import HundeBereich, VereinDialog
 from .konverter import KonverterBereich
 from .pdf_bereich import PdfBereich
 from .tabellen import TabellenBereich
+from .updates import Updater
+from . import __version__
 
 OEFFNEN_FILTER = ("Alle unterstützten Dateien (*.pfoten *.docx *.doc *.odt *.rtf *.html *.htm *.txt *.pdf *.xlsx *.xlsm *.csv);;"
                   "Hunde-Datei (*.pfoten);;Word (*.docx *.doc *.odt *.rtf);;PDF (*.pdf);;Excel (*.xlsx *.xlsm *.csv);;"
@@ -56,6 +58,8 @@ class Hauptfenster(QMainWindow):
         else:
             self.resize(1400, 900)
         self._titel()
+        self.updater = Updater(self)
+        self.updater.automatisch_beim_start()
 
     # ------------------------------------------------------------------ Menü
     def _menue(self):
@@ -92,6 +96,14 @@ class Hauptfenster(QMainWindow):
 
         h = mb.addMenu("&Hilfe")
         akt(h, "Kurzanleitung", self._hilfe, QKeySequence.HelpContents)
+        h.addSeparator()
+        akt(h, "Nach Updates suchen …", lambda: self.updater.pruefen(still=False))
+        self.a_auto_update = QAction("Beim Start automatisch nach Updates suchen", self)
+        self.a_auto_update.setCheckable(True)
+        self.a_auto_update.setChecked(QSettings(ORG_NAME, APP_NAME).value("updates/automatisch", True, type=bool))
+        self.a_auto_update.toggled.connect(lambda an: QSettings(ORG_NAME, APP_NAME).setValue("updates/automatisch", an))
+        h.addAction(self.a_auto_update)
+        h.addSeparator()
         akt(h, "Über die Pfoten App", self._ueber)
 
     def _aktuell(self, methode):
@@ -201,7 +213,7 @@ Strg+O Öffnen · Strg+P Drucken · Strg+Umschalt+P Druckvorschau</p>
 <p>Dateien können auch einfach auf das Fenster gezogen werden.</p>""")
 
     def _ueber(self):
-        QMessageBox.about(self, "Über", f"<h3>🐾 {APP_NAME}</h3><p>Version 1.0</p>"
+        QMessageBox.about(self, "Über", f"<h3>🐾 {APP_NAME}</h3><p>Version {__version__}</p>"
                           "<p>Verwaltung und Vermittlung von Tierschutzhunden aus Rumänien – "
                           "mit Word-, PDF- und Excel-Bearbeitung.</p>"
                           "<p>Funktioniert komplett ohne Microsoft Office und ohne Internet.</p>")

@@ -5,7 +5,7 @@ Word-, PDF- und Excel-Dateien. **Läuft komplett ohne Microsoft Office und ohne 
 
 ## Starten
 
-- **Installer:** `PfotenApp-Setup-1.0.0.exe` aus den GitHub-Releases – installiert ohne Administratorrechte,
+- **Installer:** `PfotenApp-Setup.exe` von https://github.com/ProD-byte/PfotenApp-Download – installiert ohne Administratorrechte,
   mit Startmenü-Eintrag, optionaler Desktop-Verknüpfung und Deinstallation. Daten liegen in `Dokumente\Pfoten App`.
 - Entwicklungsstand: `Start-PfotenApp.bat` doppelklicken (Daten im Projektordner unter `daten\`)
 
@@ -31,6 +31,20 @@ Word-, PDF- und Excel-Dateien. **Läuft komplett ohne Microsoft Office und ohne 
 
 In allen Bereichen funktionieren **Rückgängig (Strg+Z)**, **Wiederherstellen (Strg+Y)**, **Drucken (Strg+P)**,
 **Druckvorschau (Strg+Umschalt+P)** sowie **Speichern (Strg+S)** und **Laden (Strg+O)**.
+
+## Updates
+
+Die installierte App fragt beim Start bei GitHub (Repository `PfotenApp-Download`) nach einer neueren Version.
+Gibt es eine, zeigt sie die Neuerungen und aktualisiert sich auf Knopfdruck selbst (Download, stille
+Installation, Neustart). Ohne Internet passiert nichts. Abschaltbar unter *Hilfe → Beim Start automatisch nach
+Updates suchen*; manuell über *Hilfe → Nach Updates suchen*.
+
+**Neue Version veröffentlichen** (testet, baut App und Installer, Git-Tag, Release, Sicherung nach H:):
+
+```
+.\veroeffentlichen.ps1 -Version 1.2.0 -Neuerungen "- Was neu ist`n- Was behoben ist"
+.\veroeffentlichen.ps1 -Version 1.2.0 -NurBauen        # nur bauen, nichts veröffentlichen
+```
 
 ## Daten
 
