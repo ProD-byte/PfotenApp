@@ -6,7 +6,7 @@
 
   Ablauf: Version eintragen -> Selbsttest -> App bauen -> Installer bauen -> Git-Commit + Tag + Push
           -> Release im Download-Repository (alle installierten Apps finden das Update beim nächsten Start)
-          -> Installer nach H:\Projekte\PfotenApp sichern.
+          -> Installer und Quellcode nach H:\Kreativ und Basteln\Software\PfotenApp sichern.
   Mit -NurBauen wird nichts veröffentlicht (zum Ausprobieren).
 #>
 param(
@@ -75,11 +75,16 @@ gh release create "v$Version" --title "Pfoten App $Version" --notes-file $notizD
 Remove-Item $notizDatei -ErrorAction SilentlyContinue
 
 Schritt "Sicherung nach H:"
+$sicherung = "H:\Kreativ und Basteln\Software\PfotenApp"     # ältere Versionen bleiben dort liegen
 try {
-    Copy-Item $setup "H:\Projekte\PfotenApp\" -Force
-    Get-ChildItem "H:\Projekte\PfotenApp\PfotenApp-Setup-*.exe" | Where-Object Name -ne (Split-Path $setup -Leaf) | Remove-Item
-    Write-Host "Gesichert."
-} catch { Write-Host "H: nicht erreichbar ($($_.Exception.Message)) – bitte später sichern." -ForegroundColor Yellow }
+    New-Item -ItemType Directory -Force $sicherung -ErrorAction Stop | Out-Null
+    Copy-Item $setup $sicherung -Force -ErrorAction Stop
+    $kopie = Join-Path $sicherung (Split-Path $setup -Leaf)
+    if ((Get-FileHash $kopie).Hash -ne (Get-FileHash $setup).Hash) { throw "Die Kopie des Installers ist fehlerhaft." }
+    git archive --format=zip -o "$sicherung\PfotenApp-Quellcode-$Version.zip" "v$Version"
+    if ($LASTEXITCODE -ne 0) { throw "Der Quellcode konnte nicht gesichert werden." }
+    Write-Host "Gesichert: $sicherung"
+} catch { Write-Host "Sicherung nach H: fehlgeschlagen ($($_.Exception.Message)) – bitte später sichern." -ForegroundColor Yellow }
 
 Write-Host "`nFertig: Version $Version ist veröffentlicht." -ForegroundColor Green
 Write-Host "Download: https://github.com/$download/releases/latest/download/PfotenApp-Setup.exe"
