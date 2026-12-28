@@ -5,36 +5,8 @@ import traceback
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from pfoten.gemeinsam import APP_NAME, FARBE, FARBE_HELL, HINTERGRUND, ORG_NAME, pfoten_icon
-
-STIL = f"""
-QMainWindow, QWidget {{ font-size: 10pt; }}
-QMainWindow {{ background: {HINTERGRUND}; }}
-QTabWidget::pane {{ border: none; }}
-QTabBar::tab {{ padding: 8px 18px; font-size: 11pt; background: #EFE4D8; border: none; margin-right: 2px;
-               border-top-left-radius: 6px; border-top-right-radius: 6px; }}
-QTabBar::tab:selected {{ background: {FARBE}; color: white; }}
-QToolBar {{ background: {FARBE_HELL}; border: none; padding: 3px; spacing: 3px; }}
-QToolBar QToolButton {{ padding: 4px 7px; border-radius: 4px; }}
-QToolBar QToolButton:hover {{ background: #EBD3BC; }}
-QToolBar QToolButton:checked {{ background: {FARBE}; color: white; }}
-QPushButton {{ padding: 5px 12px; border-radius: 5px; background: #EFE4D8; border: 1px solid #DCC8B4; }}
-QPushButton:hover {{ background: #EBD3BC; }}
-QPushButton#primaer, QPushButton#gross {{ background: {FARBE}; color: white; border: none; font-weight: bold; }}
-QPushButton#primaer:hover, QPushButton#gross:hover {{ background: #9C5220; }}
-QPushButton#gross {{ padding: 12px 16px; font-size: 11pt; }}
-QPushButton:disabled {{ background: #EEE; color: #AAA; }}
-#seitenhintergrund {{ background: #D9D4CE; }}
-QTextEdit#seite {{ background: white; border: 1px solid #BBB; }}
-QLabel#hundename {{ font-size: 20pt; font-weight: bold; color: #3A2E25; }}
-QLabel#schritthinweis {{ background: #FFF6E5; border: 1px solid #F0D9A8; border-radius: 6px; padding: 6px 10px; }}
-QLabel#hinweis {{ background: {FARBE_HELL}; padding: 4px; color: #5A4A3A; }}
-QListWidget {{ background: white; border: 1px solid #DCC8B4; border-radius: 4px; }}
-QListWidget::item:selected {{ background: {FARBE}; color: white; }}
-QGroupBox {{ font-weight: bold; border: 1px solid #DCC8B4; border-radius: 6px; margin-top: 10px; padding-top: 8px; }}
-QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 4px; }}
-"""
-
+from pfoten import design
+from pfoten.gemeinsam import APP_NAME, ORG_NAME, pfoten_icon
 
 def pruefen(ordner):
     """Testet alle Konvertierungen mit test.docx / test.xlsx im Ordner, schreibt pruefen.txt."""
@@ -64,7 +36,6 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setOrganizationName(ORG_NAME)
-    app.setStyle("Fusion")
     # Standard-Knöpfe und Druckdialoge auf Deutsch
     from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
     QLocale.setDefault(QLocale(QLocale.German, QLocale.Germany))
@@ -75,7 +46,7 @@ def main():
             app.installTranslator(t)
             app._uebersetzer.append(t)
     app.setWindowIcon(pfoten_icon())
-    app.setStyleSheet(STIL)
+    design.anwenden(app)
 
     def fehler(typ, wert, tb):
         text = "".join(traceback.format_exception(typ, wert, tb))

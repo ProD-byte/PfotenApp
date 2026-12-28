@@ -16,6 +16,7 @@ ausschliessen = [
 a = Analysis(
     ["pfoten_app.py"],
     pathex=["."],
+    datas=[("pfoten/vertraege", "pfoten/vertraege"), ("pfoten/bilder", "pfoten/bilder")],
     hiddenimports=collect_submodules("pfoten") + ["win32com.client", "pythoncom"],
     excludes=ausschliessen,
     noarchive=False,

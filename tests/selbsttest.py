@@ -15,6 +15,8 @@ from PIL import Image
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 app = QApplication(sys.argv)
+from pfoten import design
+design.anwenden(app)
 import pfoten.gemeinsam as _g
 _g.ORG_NAME = "PfotenAppSelbsttest"      # echte Einstellungen der App nicht anfassen
 # Dialoge im Test nicht blockieren lassen
@@ -163,6 +165,9 @@ hb._dokument("vertrag")
 pruefe("Schutzvertrag erzeugt", "Schutzvertrag" in ed.feld.toPlainText() and "642093100123456" in ed.feld.toPlainText())
 ed.feld.document().setModified(False)
 
+ed.neu(frage=False)
+pruefe("Neues Dokument in Calibri 11 (nicht Schrift der Oberfläche)", ed.feld.document().defaultFont().family() == "Calibri"
+       and ed.feld.document().defaultFont().pointSize() == 11)
 # Editor: docx öffnen, ändern, Rückgängig
 ed.oeffnen(quelle_docx, frage=False)
 vorher = ed.feld.toPlainText()
@@ -304,6 +309,60 @@ for art, erwartet in (("steckbrief", "Max"), ("vertrag", "Schutzvertrag"), (str(
         alle = "".join(s.get_text() for s in p)
         pruefe(f"Sammel-PDF {Path(art).stem}", fehler_s == [] and "Bella" in alle and erwartet in alle,
                f"{len(p)} Seiten")
+
+# Abgabevertrag (fest eingebaut); Unterschrift nur lokal, hier mit Testbild
+from pfoten import abgabevertrag as av
+av.UNTERSCHRIFT = T / "testdaten" / "unterschrift.png"
+u_bild = T / "unterschrift_test.png"
+_I.new("RGBA", (400, 100), (0, 0, 255, 255)).save(u_bild)
+pruefe("Anschrift teilen", av.anschrift_teilen("Musterweg 1\n12345 Musterstadt") == ("Musterweg 1", "12345 Musterstadt")
+       and av.anschrift_teilen("Am Hang 2, 80331 München") == ("Am Hang 2", "80331 München")
+       and av.anschrift_teilen("Musterweg 1 12345 Bad Ort") == ("Musterweg 1", "12345 Bad Ort")
+       and av.anschrift_teilen("") == ("", ""))
+hv = dict(hb.hunde[0], int_name="Erika Mustermann Ștefan", int_adresse="Musterweg 1\n12345 Musterstadt",
+          schutzgebuehr="450 €", gesundheit="Herzgeräusch Grad 1, " * 12,
+          abgabevertrag={"gebuehr_art": "erweitert", "probebis": "31.12.2030", "sonstiges": "Impfbuch"})
+verein_t = {"steuernummer": "000/111/22222", "unterzeichner": "Test Person (Vorstand)"}
+av.als_pdf(av.standardwerte(hv), verein_t, T / "abgabe_ohne.pdf")
+av.unterschrift_uebernehmen(u_bild)
+av.als_pdf(av.standardwerte(hv), verein_t, T / "abgabe.pdf")
+av.als_word(av.standardwerte(hv), verein_t, T / "abgabe.docx")
+with fitz.open(T / "abgabe.pdf") as p, fitz.open(T / "abgabe_ohne.pdf") as o:
+    alle = "".join(s.get_text() for s in p).replace("\xa0", " ")
+    pruefe("Abgabevertrag PDF: Daten", len(p) == 5 and all(x in alle for x in (
+        "Erika Mustermann Ștefan", "12345 Musterstadt", "642093100123456", "450", "31.12.2030", "000/111/22222",
+        "Test Person (Vorstand)")))
+    offen_f = {w.field_name for s in p for w in (s.widgets() or [])}
+    pruefe("Abgabevertrag PDF: leere Felder ausfüllbar", {"geburt", "gebuehrbasis"} <= offen_f and "chip" not in offen_f,
+           str(sorted(offen_f)))
+    pruefe("Abgabevertrag PDF: Unterschrift nur wenn hinterlegt",
+           len(p[4].get_image_info()) == len(o[4].get_image_info()) + 1)
+aw = docx.Document(T / "abgabe.docx")
+wt = "\n".join(p.text for p in ev._alle_absaetze(aw))
+pruefe("Abgabevertrag Word: Daten", "{" not in wt and "Erika Mustermann" in wt and "450" in wt)
+hk = [e.get(av.W14 + "val") for e in aw.element.body.iter(av.W14 + "checked")]
+pruefe("Abgabevertrag Word: Haken", hk == ["0", "1", "1", "1"], str(hk))
+try:
+    av.als_pdf(av.standardwerte(dict(hv, gesundheit="sehr lang " * 300)), verein_t, T / "zu_lang.pdf")
+    pruefe("Abgabevertrag: zu langer Text gemeldet", False)
+except av.ZuLang:
+    pruefe("Abgabevertrag: zu langer Text gemeldet", True)
+vd_ein = docx.Document(av.ORDNER / "abgabevertrag.docx")
+leer_u = vd_ein.part.related_parts[vd_ein.element.body.xpath(".//a:blip/@r:embed")[0]].blob
+import io as _io
+pruefe("Eingebauter Vertrag ohne echte Unterschrift", _I.open(_io.BytesIO(leer_u)).getextrema()[3] == (0, 0))
+hb.aktuell_id = hb.hunde[0]["id"]
+dlg = av.AbgabevertragDialog(hb)
+dlg.felder["gebuehr_art"].setCurrentIndex(1)
+dlg.felder["geburt"].setText("01.02.1980")
+dlg.show(); app.processEvents(); dlg.grab().save(str(T / "bild_abgabedialog.png"))
+QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (str(T / "abgabe_dialog.pdf"), ""))
+dlg._los("pdf")
+pruefe("Abgabevertrag: Dialog", (T / "abgabe_dialog.pdf").exists()
+       and hb.hunde[0]["abgabevertrag"]["geburt"] == "01.02.1980")
+fehler_s = ev.erstelle_sammel_pdf(hb, hb.hunde, "abgabevertrag", T / "sammel_abgabe.pdf")
+with fitz.open(T / "sammel_abgabe.pdf") as p:
+    pruefe("Sammel-PDF Abgabevertrag", fehler_s == [] and len(p) == 5 * len(hb.hunde), f"{len(p)} Seiten")
 
 # Screenshots
 for i, name in enumerate(["hunde", "dokumente", "pdf", "tabellen", "konverter"]):

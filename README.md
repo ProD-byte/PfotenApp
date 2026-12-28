@@ -19,14 +19,24 @@ Word-, PDF- und Excel-Dateien. **Läuft komplett ohne Microsoft Office und ohne 
 | 📊 **Tabellen** | Excel-Dateien (.xlsx, .xlsm, .csv) öffnen, bearbeiten, speichern (Formatierung und Formeln bleiben erhalten). |
 | 🔄 **Konvertieren** | Word → PDF, PDF → Word, Excel → PDF, Bilder → PDF, PDF → Bilder (Stapelverarbeitung). |
 
+### Abgabevertrag (Bereich Hunde)
+
+- **Abgabevertrag** (Knopf beim Hund): Der Vertrag des Vereins ist fest eingebaut. Die App füllt Adoptant, Tier und Schutzgebühr aus
+  den Hundedaten aus, zeigt alles vorher zum Prüfen an und speichert als PDF (Original-Layout, leere Felder bleiben
+  ausfüllbar) oder als Word. Auch als Sammel-PDF.
+- **Einmalig einrichten:** Unterschrift, unterzeichnende Person und Steuernummer sind nicht in der App enthalten, weil
+  sie öffentlich ist. Unter *Unterschrift hinterlegen…* den Original-Vertrag (Word) auswählen, dann werden alle drei
+  übernommen. Sie bleiben auf dem eigenen PC.
+- Ändert sich der Vertrag: `.venv\Scripts\python werkzeuge\abgabevertrag_bauen.py "Vertrag.docx"` (braucht Word).
+
 ### Eigene Vorlagen und Sammel-PDF (Bereich Hunde)
 
-- **🧩 Eigene Vorlage:** Eine normale Word-Datei mit Platzhaltern in geschweiften Klammern, z. B. `{Name}`,
+- **Eigene Vorlage** (beim Hund unter *Weitere …*): Eine normale Word-Datei mit Platzhaltern in geschweiften Klammern, z. B. `{Name}`,
   `{Chipnummer}`, `{Geschlecht}`, `{Verein}`, `{Datum}` oder `{Foto}` (setzt das Hauptfoto ein). Die App füllt
   sie für den gewählten Hund aus: im Editor öffnen, als PDF oder als Word speichern. Formatierung, Kopf- und
   Fußzeilen der Vorlage bleiben erhalten. Vorlagen liegen im Ordner `daten\vorlagen\`; eine Beispielvorlage wird
   automatisch angelegt. „Platzhalter anzeigen“ listet alle Namen (Doppelklick kopiert).
-- **📚 Sammel-PDF:** Steckbrief, Schutzvertrag, Selbstauskunft oder eine eigene Vorlage für viele Hunde auf
+- **Sammel-PDF** (oben unter *Listen und Sammel-PDF*): Steckbrief, Abgabevertrag, Schutzvertrag, Selbstauskunft oder eine eigene Vorlage für viele Hunde auf
   einmal – angezeigte, alle offenen oder alle Hunde – als eine PDF, jeder Hund auf neuer Seite.
 
 In allen Bereichen funktionieren **Rückgängig (Strg+Z)**, **Wiederherstellen (Strg+Y)**, **Drucken (Strg+P)**,
@@ -69,7 +79,7 @@ Updates suchen*; manuell über *Hilfe → Nach Updates suchen*.
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python pfoten_app.py
-.venv\Scripts\python tests\selbsttest.py      # Selbsttest (64 Prüfungen)
+.venv\Scripts\python tests\selbsttest.py      # Selbsttest (73 Prüfungen)
 .venv\Scripts\python -m PyInstaller PfotenApp.spec --noconfirm     # App nach dist\PfotenApp bauen
 "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\PfotenApp.iss   # Installer nach installer\Ausgabe
 ```

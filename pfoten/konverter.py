@@ -125,6 +125,8 @@ class KonverterBereich(QWidget):
         self._thread = None
         self.setAcceptDrops(True)
         lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 14, 20, 14)
+        lay.setSpacing(9)
 
         kopf = QLabel("<h2>Dateien umwandeln</h2>Dateien hinzufügen (oder hierher ziehen) und dann die gewünschte "
                       "Umwandlung wählen. Alles läuft lokal auf diesem PC – ohne Microsoft Office und ohne Internet.")
@@ -166,7 +168,7 @@ class KonverterBereich(QWidget):
         for text, art in (("Word → PDF", "word_pdf"), ("PDF → Word", "pdf_word"), ("Excel → PDF", "excel_pdf"),
                           ("Bilder → eine PDF", "bilder_pdf"), ("PDF → Bilder", "pdf_bilder")):
             b = QPushButton(text)
-            b.setObjectName("gross")
+            b.setObjectName("wahl")
             b.clicked.connect(lambda _=False, a=art: self.starten(a))
             g.addWidget(b)
         lay.addWidget(gruppe)

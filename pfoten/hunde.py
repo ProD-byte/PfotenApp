@@ -8,18 +8,18 @@ import shutil
 import uuid
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, QSettings, QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, Signal
 from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QIcon, QImage,
                            QPainter, QPen, QPixmap)
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog,
                                QDialogButtonBox, QFileDialog, QFormLayout,
-                               QGridLayout, QGroupBox, QHBoxLayout,
+                               QFrame, QGridLayout, QGroupBox, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMessageBox, QPlainTextEdit,
+                               QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit,
                                QPushButton, QScrollArea, QSplitter, QTabWidget,
-                               QToolBar, QVBoxLayout, QWidget)
+                               QVBoxLayout, QWidget)
 
-from . import vorlagen
+from . import design, vorlagen
 from .gemeinsam import (BILD_ENDUNGEN, BILD_FILTER, DATEN, FARBE, ORG_NAME,
                         APP_NAME, Verlauf, drucke_html, pfoten_pixmap)
 
@@ -131,8 +131,9 @@ class AblaufLeiste(QWidget):
     def __init__(self):
         super().__init__()
         self.aktuell = -1
-        self.setMinimumHeight(74)
+        self.setFixedHeight(94)
         self.setMouseTracking(True)
+        self.setCursor(Qt.PointingHandCursor)
 
     def setze(self, status):
         self.aktuell = SCHRITTE.index(status) if status in SCHRITTE else -1
@@ -140,41 +141,31 @@ class AblaufLeiste(QWidget):
 
     def _punkte(self):
         n = len(SCHRITTE)
-        rand = 40
+        rand = 42
         breite = max(self.width() - 2 * rand, 10)
         return [rand + breite * i / (n - 1) for i in range(n)]
 
     def paintEvent(self, _):
+        """Der Vermittlungsweg als Pfotenspur: grün = geschafft, orange = hier sind wir."""
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         xs = self._punkte()
-        y = 22
-        p.setPen(QPen(QColor("#D8C7B5"), 4))
-        p.drawLine(int(xs[0]), y, int(xs[-1]), y)
-        if self.aktuell > 0:
-            p.setPen(QPen(QColor("#6BA368"), 4))
-            p.drawLine(int(xs[0]), y, int(xs[self.aktuell]), y)
+        abstand = xs[1] - xs[0]
         f = QFont(self.font())
-        f.setPointSizeF(7.5)
         for i, (x, name) in enumerate(zip(xs, SCHRITTE)):
-            if i < self.aktuell:
-                farbe, text = QColor("#6BA368"), "✓"
-            elif i == self.aktuell:
-                farbe, text = QColor(FARBE), str(i + 1)
-            else:
-                farbe, text = QColor("#E9DDD0"), str(i + 1)
-            r = 13 if i == self.aktuell else 11
-            p.setPen(Qt.NoPen)
-            p.setBrush(QBrush(farbe))
-            p.drawEllipse(QRectF(x - r, y - r, 2 * r, 2 * r))
-            p.setPen(QColor("white") if i <= self.aktuell else QColor("#8A7A6A"))
-            fb = QFont(f)
-            fb.setBold(True)
-            p.setFont(fb)
-            p.drawText(QRectF(x - r, y - r, 2 * r, 2 * r), Qt.AlignCenter, text)
-            p.setFont(fb if i == self.aktuell else f)
-            p.setPen(QColor("#3A2E25") if i == self.aktuell else QColor("#7A6A5A"))
-            p.drawText(QRectF(x - 45, y + 16, 90, 30), Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, name)
+            hier = i == self.aktuell
+            y = 26 + (-7 if i % 2 else 7)
+            if hier:
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(design.PFIRSICH))
+                p.drawEllipse(QRectF(x - 24, y - 24, 48, 48))
+            farbe = design.WIESE if i < self.aktuell else FARBE if hier else "#DCD1C0"
+            design.pfote(p, QPointF(x, y), 36 if hier else 28, 84 if i % 2 else 96, farbe)
+            f.setPointSizeF(8.5 if hier else 8)
+            f.setBold(hier)
+            p.setFont(f)
+            p.setPen(QColor(design.TEXT if hier else design.GEDAEMPFT))
+            p.drawText(QRectF(x - 55, 75 if abstand < 84 and not i % 2 else 58, 110, 18), Qt.AlignHCenter | Qt.AlignTop, name)
         p.end()
 
     def mousePressEvent(self, e):
@@ -196,7 +187,8 @@ class AblaufLeiste(QWidget):
 # --------------------------------------------------------------------------- #
 VEREIN_FELDER = [("name", "Vereinsname"), ("anschrift", "Anschrift"), ("telefon", "Telefon"),
                  ("email", "E-Mail"), ("web", "Website"), ("bank", "Bankverbindung (IBAN)"),
-                 ("vertreter", "Vertreten durch")]
+                 ("vertreter", "Vertreten durch"), ("steuernummer", "Steuernummer"),
+                 ("unterzeichner", "Vertrag unterzeichnet von")]
 
 
 def vereinsdaten() -> dict:
@@ -216,10 +208,22 @@ class VereinDialog(QDialog):
             e.setMinimumWidth(380)
             self.felder[k] = e
             lay.addRow(label, e)
+        b = QPushButton("Aus Bild oder Original-Vertrag (Word) übernehmen…")
+        b.setToolTip("Die Unterschrift bleibt nur auf diesem PC.")
+        b.clicked.connect(self._unterschrift)
+        lay.addRow("Unterschrift", b)
         bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         bb.accepted.connect(self._speichern)
         bb.rejected.connect(self.reject)
         lay.addRow(bb)
+
+    def _unterschrift(self):
+        from .abgabevertrag import unterschrift_waehlen
+        daten = unterschrift_waehlen(self)
+        if daten is not None:
+            for k, v in daten.items():
+                self.felder[k].setText(v)
+            QMessageBox.information(self, "Unterschrift", "Die Unterschrift ist hinterlegt.")
 
     def _speichern(self):
         s = QSettings(ORG_NAME, APP_NAME)
@@ -476,44 +480,62 @@ class HundeBereich(QWidget):
     def _baue_ui(self):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        tb = QToolBar()
-        lay.addWidget(tb)
+        lay.setSpacing(0)
+        kopfzeile = QHBoxLayout()
+        kopfzeile.setContentsMargins(18, 12, 18, 4)
+        titel = QLabel("Unsere Hunde")
+        titel.setObjectName("leertitel")
+        kopfzeile.addWidget(titel)
+        kopfzeile.addStretch()
 
-        def akt(text, slot, tipp=None):
-            a = QAction(text, self)
-            a.triggered.connect(slot)
-            a.setToolTip(tipp or text)
-            tb.addAction(a)
-            return a
+        def knopf(text, glyphe, slot=None, tipp="", name="leise"):
+            b = QPushButton(text)
+            b.setObjectName(name)
+            b.setIcon(design.symbol(glyphe, "#FFFFFF" if name == "primaer" else design.TEXT))
+            b.setToolTip(tipp or text)
+            if slot:
+                b.clicked.connect(lambda _=False: slot())
+            kopfzeile.addWidget(b)
+            return b
 
-        akt("Öffnen", self.oeffnen_dialog, "Hunde-Datei (.pfoten) laden")
-        akt("Speichern", self.speichern, "Hunde-Datei speichern (Strg+S)")
-        tb.addSeparator()
-        self.a_undo = akt("↶ Rückgängig", self.rueckgaengig, "Rückgängig (Strg+Z)")
-        self.a_redo = akt("↷ Wiederholen", self.wiederholen, "Wiederherstellen (Strg+Y)")
-        tb.addSeparator()
-        akt("📄 Steckbrief", lambda: self._dokument("steckbrief"), "Steckbrief des Hundes als Dokument erstellen")
-        akt("📝 Schutzvertrag", lambda: self._dokument("vertrag"), "Schutzvertrag mit den Daten ausfüllen")
-        akt("📋 Selbstauskunft", lambda: self._dokument("selbstauskunft"), "Selbstauskunft-Formular für Interessenten")
-        akt("🚐 Transportliste", lambda: self._dokument("transport"), "Liste aller Hunde in Ausreise/Transport")
-        akt("🧩 Eigene Vorlage", self.eigene_vorlage, "Eigene Word-Vorlage mit Platzhaltern wie {Name} ausfüllen")
-        akt("📚 Sammel-PDF", self.sammel_pdf, "Ein Dokument für viele Hunde – alles in einer PDF")
-        tb.addSeparator()
-        akt("📊 Excel-Export", self.excel_export, "Alle Hunde als Excel-Tabelle speichern")
-        akt("📥 Excel-Import", self.excel_import, "Hunde aus einer Excel-Tabelle übernehmen")
-        akt("🔍 Liste drucken", lambda: drucke_html(self, self._listen_html(), True, "Hundeliste"),
-            "Druckvorschau der (gefilterten) Hundeliste")
-        tb.addSeparator()
-        akt("⚙ Vereinsdaten", lambda: VereinDialog(self).exec())
+        self.a_undo = knopf("", "zurueck", self.rueckgaengig, "Rückgängig (Strg+Z)")
+        self.a_redo = knopf("", "vor", self.wiederholen, "Wiederherstellen (Strg+Y)")
+        for b in (self.a_undo, self.a_redo):
+            b.setAccessibleName(b.toolTip())
+
+        def menue(text, glyphe, eintraege):
+            m = QMenu(self)
+            for e in eintraege:
+                if e is None:
+                    m.addSeparator()
+                    continue
+                a = QAction(design.symbol(e[1]), e[0], self)
+                a.triggered.connect(lambda _=False, s=e[2]: s())
+                m.addAction(a)
+            knopf(text, glyphe).setMenu(m)
+
+        menue("Listen und Sammel-PDF", "liste", [
+            ("Transportliste", "auto", lambda: self._dokument("transport")),
+            ("Sammel-PDF für viele Hunde …", "bibliothek", self.sammel_pdf),
+            ("Hundeliste drucken …", "drucken", lambda: drucke_html(self, self._listen_html(), True, "Hundeliste"))])
+        menue("Datei", "mehr", [
+            ("Hunde-Datei öffnen …", "oeffnen", self.oeffnen_dialog),
+            ("Speichern unter …", "speichern", self.speichern_unter), None,
+            ("Nach Excel exportieren …", "raus", self.excel_export),
+            ("Aus Excel importieren …", "rein", self.excel_import)])
+        knopf("Speichern", "speichern", self.speichern, "Hunde-Datei speichern (Strg+S)", "primaer")
+        lay.addLayout(kopfzeile)
 
         split = QSplitter()
         lay.addWidget(split, 1)
 
         # links: Liste
         links = QWidget()
+        links.setMinimumWidth(238)
         ll = QVBoxLayout(links)
+        ll.setContentsMargins(18, 8, 6, 12)
         self.suche = QLineEdit()
-        self.suche.setPlaceholderText("🔎 Suchen (Name, Chip, Interessent …)")
+        self.suche.setPlaceholderText("Suchen: Name, Chip, Interessent …")
         self.suche.textChanged.connect(self._liste_neu)
         ll.addWidget(self.suche)
         self.filter = QComboBox()
@@ -521,53 +543,89 @@ class HundeBereich(QWidget):
         self.filter.currentTextChanged.connect(self._liste_neu)
         ll.addWidget(self.filter)
         self.liste = QListWidget()
-        self.liste.setIconSize(QSize(56, 56))
-        self.liste.setSpacing(2)
+        self.liste.setObjectName("hundeliste")
+        self.liste.setItemDelegate(design.HundeKarte(self.liste))
+        self.liste.setMouseTracking(True)
+        self.liste.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        self.liste.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.liste.currentItemChanged.connect(self._auswahl)
         ll.addWidget(self.liste, 1)
         kn = QHBoxLayout()
-        b = QPushButton("＋ Neuer Hund")
+        b = QPushButton("Neuer Hund")
+        b.setIcon(design.symbol("neu", "#FFFFFF"))
         b.setObjectName("primaer")
         b.clicked.connect(self.hund_neu)
-        kn.addWidget(b)
+        kn.addWidget(b, 1)
         b = QPushButton("Löschen")
+        b.setObjectName("leise")
+        b.setToolTip("Gewählten Hund löschen")
         b.clicked.connect(self.hund_loeschen)
         kn.addWidget(b)
         ll.addLayout(kn)
         self.zaehler = QLabel()
+        self.zaehler.setObjectName("zaehler")
         ll.addWidget(self.zaehler)
         split.addWidget(links)
 
         # rechts: Details
         rechts = QWidget()
         rl = QVBoxLayout(rechts)
-        kopf = QHBoxLayout()
+        rl.setContentsMargins(8, 8, 18, 12)
+        rl.setSpacing(8)
+        self.held = design.HeldKarte()
+        kopf = QHBoxLayout(self.held)
+        kopf.setContentsMargins(16, 14, 16, 14)
+        kopf.setSpacing(18)
         self.kopf_foto = QLabel()
-        self.kopf_foto.setFixedSize(84, 84)
+        self.kopf_foto.setFixedSize(132, 132)
         self.kopf_foto.setScaledContents(False)
         self.kopf_foto.setAlignment(Qt.AlignCenter)
         kopf.addWidget(self.kopf_foto)
         kv = QVBoxLayout()
+        kv.setSpacing(5)
         self.kopf_name = QLabel()
         self.kopf_name.setObjectName("hundename")
         kv.addWidget(self.kopf_name)
+        self.kopf_zeile = QLabel()
+        self.kopf_zeile.setObjectName("hundezeile")
+        kv.addWidget(self.kopf_zeile)
         sz = QHBoxLayout()
-        sz.addWidget(QLabel("Status:"))
         self.statuswahl = QComboBox()
         self.statuswahl.addItems(ALLE_STATUS)
         self.statuswahl.currentTextChanged.connect(self._status_gewaehlt)
         sz.addWidget(self.statuswahl)
-        self.b_zurueck = QPushButton("◀ Schritt zurück")
+        self.b_zurueck = QPushButton("Schritt zurück")
         self.b_zurueck.clicked.connect(lambda: self._schritt(-1))
         sz.addWidget(self.b_zurueck)
-        self.b_weiter = QPushButton("Nächster Schritt ▶")
+        self.b_weiter = QPushButton("Nächster Schritt")
         self.b_weiter.setObjectName("primaer")
         self.b_weiter.clicked.connect(lambda: self._schritt(1))
         sz.addWidget(self.b_weiter)
         sz.addStretch()
         kv.addLayout(sz)
+        dz = QHBoxLayout()
+        dz.setSpacing(6)
+        for text, slot, tipp in (
+                ("Steckbrief", lambda: self._dokument("steckbrief"), "Steckbrief des Hundes erstellen"),
+                ("Abgabevertrag", self.abgabevertrag, "Abgabevertrag des Vereins ausfüllen – als PDF oder Word"),
+                ("Selbstauskunft", lambda: self._dokument("selbstauskunft"), "Formular für Interessenten"),
+                ("Weitere …", None, "Schutzvertrag (Mustertext) und eigene Vorlagen")):
+            b = QPushButton(text)
+            b.setObjectName("dokument")
+            b.setToolTip(tipp)
+            b.setCursor(Qt.PointingHandCursor)
+            if slot:
+                b.clicked.connect(lambda _=False, s=slot: s())
+            else:
+                m = QMenu(self)
+                m.addAction("Schutzvertrag (Mustertext)", lambda: self._dokument("vertrag"))
+                m.addAction("Eigene Word-Vorlage …", self.eigene_vorlage)
+                b.setMenu(m)
+            dz.addWidget(b)
+        dz.addStretch()
+        kv.addLayout(dz)
         kopf.addLayout(kv, 1)
-        rl.addLayout(kopf)
+        rl.addWidget(self.held)
         self.ablauf = AblaufLeiste()
         self.ablauf.schritt_geklickt.connect(lambda i: self._status_setzen(SCHRITTE[i]))
         rl.addWidget(self.ablauf)
@@ -582,16 +640,36 @@ class HundeBereich(QWidget):
         self.reiter.addTab(self._foto_seite(), "Fotos")
         self.reiter.addTab(self._verlauf_seite(), "Verlauf")
         rl.addWidget(self.reiter, 1)
-        self.leer_hinweis = QLabel("Noch keine Hunde angelegt.\nMit „＋ Neuer Hund“ geht es los.")
-        self.leer_hinweis.setAlignment(Qt.AlignCenter)
+        self.leer_hinweis = QWidget()
+        leer = QVBoxLayout(self.leer_hinweis)
+        leer.addStretch()
+        for inhalt, name in ((design.abgerundet(design.hundekopf_pixmap(400, 2), 180, 60), ""),
+                             ("Hier wartet noch niemand", "leertitel"),
+                             ("Lege den ersten Hund an und begleite ihn bis ins neue Zuhause.", "hundezeile")):
+            l = QLabel()
+            l.setPixmap(inhalt) if not name else l.setText(inhalt)
+            l.setObjectName(name)
+            l.setAlignment(Qt.AlignCenter)
+            leer.addWidget(l)
+        b = QPushButton("Ersten Hund anlegen")
+        b.setObjectName("gross")
+        b.clicked.connect(self.hund_neu)
+        leer.addSpacing(10)
+        leer.addWidget(b, 0, Qt.AlignCenter)
+        leer.addStretch()
         rl.addWidget(self.leer_hinweis)
         self.details = rechts
         split.addWidget(rechts)
-        split.setSizes([300, 900])
+        split.setSizes([310, 890])
+        split.setStretchFactor(1, 1)
 
     def _formular(self, felder):
-        inhalt = QWidget()
+        inhalt = QFrame()
+        inhalt.setObjectName("karte")
         grid = QGridLayout(inhalt)
+        grid.setContentsMargins(20, 18, 20, 18)
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(9)
         grid.setColumnStretch(1, 1)
         grid.setColumnStretch(3, 1)
         zeile, spalte = 0, 0
@@ -651,9 +729,9 @@ class HundeBereich(QWidget):
         w = QWidget()
         l = QVBoxLayout(w)
         kn = QHBoxLayout()
-        for text, slot in (("🖼 Bilder importieren…", self.fotos_importieren),
-                           ("★ Als Hauptfoto", self._hauptfoto),
-                           ("✂ Zuschnitt anpassen", self._foto_zuschneiden),
+        for text, slot in (("Fotos hinzufügen …", self.fotos_importieren),
+                           ("Als Hauptfoto", self._hauptfoto),
+                           ("Zuschnitt anpassen", self._foto_zuschneiden),
                            ("Entfernen", self._foto_entfernen),
                            ("Groß ansehen", self._foto_oeffnen)):
             b = QPushButton(text)
@@ -664,6 +742,7 @@ class HundeBereich(QWidget):
         tipp = QLabel("Tipp: Fotos einfach aus dem Explorer hierher ziehen. Sie werden automatisch einheitlich "
                       "auf 4:3 zugeschnitten (mit „Zuschnitt anpassen“ korrigierbar, das Original bleibt erhalten). "
                       "Das erste Foto ist das Hauptfoto.")
+        tipp.setObjectName("zaehler")
         tipp.setWordWrap(True)
         l.addWidget(tipp)
         self.fotos = FotoListe()
@@ -708,13 +787,13 @@ class HundeBereich(QWidget):
             if p not in self._icons:
                 img = QImage(p)
                 if not img.isNull():
-                    img = img.scaled(112, 112, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-                    x, y = (img.width() - 112) // 2, (img.height() - 112) // 2
-                    self._icons[p] = QIcon(QPixmap.fromImage(img.copy(x, y, 112, 112)))
+                    img = img.scaled(264, 264, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+                    x, y = (img.width() - 264) // 2, (img.height() - 264) // 2
+                    self._icons[p] = QIcon(QPixmap.fromImage(img.copy(x, y, 264, 264)))
                 else:
-                    self._icons[p] = QIcon(pfoten_pixmap(112, "#D8C7B5"))
+                    self._icons[p] = QIcon(design.hundekopf_pixmap(264, design.hunde_nummer(h["id"])))
             return self._icons[p]
-        return QIcon(pfoten_pixmap(112, "#D8C7B5"))
+        return QIcon(design.hundekopf_pixmap(264, design.hunde_nummer(h["id"])))
 
     def _zustand(self):
         return (self.hunde, self.aktuell_id)
@@ -745,10 +824,9 @@ class HundeBereich(QWidget):
         auswahl = None
         sichtbar = [h for h in self.hunde if self._sichtbar(h)]
         for h in sichtbar:
-            it = QListWidgetItem(self._icon(h), f"{h.get('name') or '(ohne Name)'}\n{h.get('status', '')}")
+            it = QListWidgetItem()
+            self._karte_fuellen(it, h)
             it.setData(Qt.UserRole, h["id"])
-            if h.get("status") == "Vermittelt":
-                it.setForeground(QColor("#6BA368"))
             self.liste.addItem(it)
             if h["id"] == self.aktuell_id:
                 auswahl = it
@@ -771,7 +849,7 @@ class HundeBereich(QWidget):
         h = self._hund()
         self.details.setEnabled(True)
         da = h is not None
-        for w in (self.reiter, self.ablauf, self.schritt_hinweis, self.kopf_name, self.kopf_foto):
+        for w in (self.reiter, self.ablauf, self.schritt_hinweis, self.held):
             w.setVisible(da)
         for w in (self.statuswahl, self.b_weiter, self.b_zurueck):
             w.setVisible(da)
@@ -801,9 +879,9 @@ class HundeBereich(QWidget):
         h = self._hund()
         if not h:
             return
-        geschl = {"Rüde": "♂", "Hündin": "♀"}.get(h.get("geschlecht", ""), "")
-        self.kopf_name.setText(f"{h.get('name') or '(ohne Name)'} {geschl}")
-        self.kopf_foto.setPixmap(self._icon(h).pixmap(84, 84))
+        self.kopf_name.setText(h.get("name") or "(ohne Name)")
+        self.kopf_foto.setPixmap(design.abgerundet(self._icon(h).pixmap(264, 264), 132, 22))
+        self.kopf_zeile.setText(design.kurzzeile(h) or "Trag unten die ersten Angaben ein.")
         st = h.get("status", "")
         self.ablauf.setze(st)
         if st in SCHRITTE:
@@ -838,18 +916,20 @@ class HundeBereich(QWidget):
             return
         self._vorher((h["id"], schl))
         h[schl] = neu
-        if schl == "name":
+        if schl in ("name", "geschlecht", "geburt", "rasse"):
             self._liste_eintrag_neu(h)
             self._kopf()
-        elif schl == "geschlecht":
-            self._kopf()
+
+    def _karte_fuellen(self, it, h):
+        it.setText(f"{h.get('name') or '(ohne Name)'}\n{h.get('status', '')}")      # für Bildschirmleser
+        it.setData(Qt.UserRole + 1, {k: h.get(k, "") for k in ("name", "status", "geschlecht", "geburt", "rasse")})
+        it.setData(Qt.UserRole + 2, design.abgerundet(self._icon(h).pixmap(264, 264), 60, 14))
 
     def _liste_eintrag_neu(self, h):
         for i in range(self.liste.count()):
             it = self.liste.item(i)
             if it.data(Qt.UserRole) == h["id"]:
-                it.setText(f"{h.get('name') or '(ohne Name)'}\n{h.get('status', '')}")
-                it.setIcon(self._icon(h))
+                self._karte_fuellen(it, h)
 
     # ------------------------------------------------------------ Status
     def _status_gewaehlt(self, st):
@@ -907,7 +987,7 @@ class HundeBereich(QWidget):
             img = QImage(str(self.foto_pfad(rel)))
             pm = QPixmap.fromImage(img.scaled(180, 140, Qt.KeepAspectRatio, Qt.SmoothTransformation)) \
                 if not img.isNull() else pfoten_pixmap(140, "#D8C7B5")
-            it = QListWidgetItem(QIcon(pm), "★ Hauptfoto" if i == 0 else f"Foto {i + 1}")
+            it = QListWidgetItem(design.ruhiges_icon(pm), "★ Hauptfoto" if i == 0 else f"Foto {i + 1}")
             it.setData(Qt.UserRole, rel)
             self.fotos.addItem(it)
 
@@ -1277,6 +1357,19 @@ class HundeBereich(QWidget):
             self.status.emit(f"Gespeichert: {ziel}")
             if QMessageBox.question(self, "Fertig", f"Gespeichert:\n{ziel}\n\nJetzt in der App anzeigen?") == QMessageBox.Yes:
                 self.datei_anzeigen.emit(str(ziel))
+
+    def abgabevertrag(self):
+        from .abgabevertrag import AbgabevertragDialog
+        if not self._hund():
+            QMessageBox.information(self, "Abgabevertrag", "Bitte zuerst links einen Hund auswählen.")
+            return
+        dlg = AbgabevertragDialog(self, self)
+        if not dlg.exec() or not dlg.ergebnis:
+            return
+        ziel = dlg.ergebnis
+        self.status.emit(f"Gespeichert: {ziel}")
+        if QMessageBox.question(self, "Fertig", f"Gespeichert:\n{ziel}\n\nJetzt in der App anzeigen?") == QMessageBox.Yes:
+            self.datei_anzeigen.emit(str(ziel))
 
     def sammel_pdf(self):
         from .eigene_vorlagen import SammelDialog

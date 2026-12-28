@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pymupdf as fitz
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
-from PySide6.QtGui import (QAction, QActionGroup, QColor, QIcon, QImage,
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QImage,
                            QPainter, QPixmap)
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter, QPrintPreviewDialog
 from PySide6.QtWidgets import (QColorDialog, QComboBox, QDialog,
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QColorDialog, QComboBox, QDialog,
                                QPushButton, QRubberBand, QScrollArea,
                                QSplitter, QToolBar, QVBoxLayout, QWidget)
 
+from .design import ruhiges_icon
 from .gemeinsam import ARIAL, BILD_FILTER, Verlauf, neuer_drucker
 
 WERKZEUGE = [
@@ -191,6 +192,7 @@ class PdfBereich(QWidget):
         self.scroll.setObjectName("seitenhintergrund")
         split.addWidget(self.scroll)
         split.setStretchFactor(1, 1)
+        split.setSizes([160, 1000])
         lay.addWidget(split, 1)
 
         self.hinweis = QLabel()
@@ -230,7 +232,7 @@ class PdfBereich(QWidget):
         self.liste.clear()
         if self.doc is not None:
             for i in range(len(self.doc)):
-                it = QListWidgetItem(QIcon(self._pixmap(i, 0.22)), f"Seite {i + 1}")
+                it = QListWidgetItem(ruhiges_icon(self._pixmap(i, 0.22)), f"Seite {i + 1}")
                 self.liste.addItem(it)
         self.liste.blockSignals(False)
         if seite is not None:
@@ -267,7 +269,7 @@ class PdfBereich(QWidget):
 
     def _miniatur_neu(self, nr):
         if 0 <= nr < self.liste.count():
-            self.liste.item(nr).setIcon(QIcon(self._pixmap(nr, 0.22)))
+            self.liste.item(nr).setIcon(ruhiges_icon(self._pixmap(nr, 0.22)))
 
     # ------------------------------------------------------------ Verlauf
     def _vorher(self):

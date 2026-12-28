@@ -38,9 +38,9 @@ else:
 for _p in (DATEN, TEMP):
     _p.mkdir(parents=True, exist_ok=True)
 
-FARBE = "#B8642A"        # warmes Braun-Orange
+FARBE = "#C05A16"        # Karamell
 FARBE_HELL = "#F6E7D8"
-HINTERGRUND = "#FBF7F2"
+HINTERGRUND = "#F8F4EC"
 
 ARIAL = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / "arial.ttf"
 

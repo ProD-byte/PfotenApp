@@ -147,7 +147,7 @@ def _absatz_ersetzen(p, werte, foto: Path | None, unbekannt: set):
 
 def docx_ausfuellen(vorlage, ziel, werte: dict, foto: Path | None = None) -> set:
     """Füllt eine Word-Vorlage aus. Gibt unbekannte Platzhalter zurück."""
-    d = docx.Document(str(vorlage))
+    d = docx.Document(vorlage if hasattr(vorlage, "read") else str(vorlage))
     unbekannt: set = set()
     for p in _alle_absaetze(d):
         _absatz_ersetzen(p, werte, foto, unbekannt)
@@ -368,7 +368,8 @@ class VorlagenDialog(QDialog):
 class SammelDialog(QDialog):
     """Ein Dokument für viele Hunde – alles in einer PDF."""
 
-    EINGEBAUT = [("Steckbrief (eingebaut)", "steckbrief"), ("Schutzvertrag (eingebaut)", "vertrag"),
+    EINGEBAUT = [("Steckbrief (eingebaut)", "steckbrief"), ("Abgabevertrag (eingebaut)", "abgabevertrag"),
+                 ("Schutzvertrag (eingebaut)", "vertrag"),
                  ("Selbstauskunft (eingebaut)", "selbstauskunft")]
 
     def __init__(self, hundebereich, parent=None):
@@ -456,6 +457,9 @@ def erstelle_sammel_pdf(hb, hunde, art, ziel: Path, parent=None):
                         "vertrag": lambda: vorlagen.schutzvertrag(h, verein),
                         "selbstauskunft": lambda: vorlagen.selbstauskunft(h, verein)}[art]()
                 html_zu_pdf(html, bilder if art == "steckbrief" else {}, tmp)
+            elif art == "abgabevertrag":
+                from . import abgabevertrag
+                abgabevertrag.als_pdf(abgabevertrag.standardwerte(h), verein, tmp, formular=False)
             else:
                 foto = hb.foto_pfad(h["fotos"][0]) if h.get("fotos") else None
                 vorlage_zu_pdf(art, tmp, werte_fuer(h, verein), foto)

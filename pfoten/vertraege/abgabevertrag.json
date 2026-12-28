@@ -1,0 +1,219 @@
+{
+ "felder": {
+  "name": {
+   "seite": 0,
+   "x": 42.6,
+   "y": 152.5,
+   "breite": 224,
+   "groesse": 10.0
+  },
+  "strasse": {
+   "seite": 0,
+   "x": 42.6,
+   "y": 179.8,
+   "breite": 224,
+   "groesse": 10.0
+  },
+  "ort": {
+   "seite": 0,
+   "x": 42.6,
+   "y": 207.0,
+   "breite": 224,
+   "groesse": 10.0
+  },
+  "geburt": {
+   "seite": 0,
+   "x": 42.6,
+   "y": 234.3,
+   "breite": 224,
+   "groesse": 10.0
+  },
+  "email": {
+   "seite": 0,
+   "x": 42.6,
+   "y": 261.6,
+   "breite": 224,
+   "groesse": 10.0
+  },
+  "steuernummer": {
+   "seite": 0,
+   "x": 326.1,
+   "y": 261.6,
+   "breite": 224,
+   "groesse": 10.0
+  },
+  "tierart": {
+   "seite": 0,
+   "x": 42.6,
+   "y": 345.3,
+   "breite": 224,
+   "groesse": 10.0
+  },
+  "tiername": {
+   "seite": 0,
+   "x": 42.6,
+   "y": 372.5,
+   "breite": 224,
+   "groesse": 10.0
+  },
+  "geschlecht": {
+   "seite": 0,
+   "x": 42.6,
+   "y": 399.8,
+   "breite": 224,
+   "groesse": 10.0
+  },
+  "tiergeburt": {
+   "seite": 0,
+   "x": 42.6,
+   "y": 427.0,
+   "breite": 224,
+   "groesse": 10.0
+  },
+  "rasse": {
+   "seite": 0,
+   "x": 42.6,
+   "y": 454.4,
+   "breite": 224,
+   "groesse": 10.0
+  },
+  "kastriert": {
+   "seite": 0,
+   "x": 42.6,
+   "y": 481.6,
+   "breite": 224,
+   "groesse": 10.0
+  },
+  "chip": {
+   "seite": 0,
+   "x": 42.6,
+   "y": 508.9,
+   "breite": 224,
+   "groesse": 10.0
+  },
+  "eigen1": {
+   "seite": 1,
+   "x": 48.0,
+   "y": 134.2,
+   "breite": 505,
+   "groesse": 10.0
+  },
+  "eigen2": {
+   "seite": 1,
+   "x": 48.0,
+   "y": 157.5,
+   "breite": 505,
+   "groesse": 10.0
+  },
+  "eigen3": {
+   "seite": 1,
+   "x": 48.0,
+   "y": 180.6,
+   "breite": 505,
+   "groesse": 10.0
+  },
+  "gebuehrbasis": {
+   "seite": 1,
+   "x": 136.9,
+   "y": 561.8,
+   "breite": 68,
+   "groesse": 10.0
+  },
+  "gebuehrerweitert": {
+   "seite": 1,
+   "x": 339.8,
+   "y": 630.2,
+   "breite": 68,
+   "groesse": 10.0
+  },
+  "sonstiges": {
+   "seite": 2,
+   "x": 97.8,
+   "y": 426.1,
+   "breite": 420,
+   "groesse": 10.0
+  },
+  "probebis": {
+   "seite": 3,
+   "x": 297.4,
+   "y": 342.6,
+   "breite": 68,
+   "groesse": 10.0
+  },
+  "ortdatum": {
+   "seite": 4,
+   "x": 99.3,
+   "y": 184.5,
+   "breite": 168,
+   "groesse": 10.0
+  },
+  "ortdatumverein": {
+   "seite": 4,
+   "x": 382.9,
+   "y": 184.5,
+   "breite": 168,
+   "groesse": 10.0
+  },
+  "unterschriftname": {
+   "seite": 4,
+   "x": 42.6,
+   "y": 209.4,
+   "breite": 224,
+   "groesse": 10.0
+  },
+  "unterzeichner": {
+   "seite": 4,
+   "x": 429.9,
+   "y": 317.3,
+   "breite": 224,
+   "groesse": 10.0
+  }
+ },
+ "haken": {
+  "basis": {
+   "seite": 1,
+   "rect": [
+    42.6,
+    553.2,
+    52.6,
+    563.2
+   ]
+  },
+  "erweitert": {
+   "seite": 1,
+   "rect": [
+    42.6,
+    621.7,
+    52.6,
+    631.6
+   ]
+  },
+  "pass": {
+   "seite": 2,
+   "rect": [
+    42.6,
+    395.4,
+    52.6,
+    405.4
+   ]
+  },
+  "sonstiges": {
+   "seite": 2,
+   "rect": [
+    42.6,
+    417.5,
+    52.6,
+    427.5
+   ]
+  }
+ },
+ "unterschrift": {
+  "seite": 4,
+  "rect": [
+   328.4,
+   215.5,
+   549.8,
+   294.1
+  ]
+ }
+}

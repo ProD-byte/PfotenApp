@@ -5,9 +5,10 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import (QFileDialog, QLabel, QMainWindow, QMessageBox,
-                               QTabWidget)
+from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QMainWindow,
+                               QMessageBox, QTabWidget, QToolBar, QWidget)
 
+from . import design
 from .editor import DokumentBereich
 from .gemeinsam import (APP_NAME, BILD_ENDUNGEN, EXCEL_ENDUNGEN, ORG_NAME,
                         WORD_ENDUNGEN, pfoten_icon)
@@ -37,13 +38,27 @@ class Hauptfenster(QMainWindow):
         self.tabellen = TabellenBereich()
         self.konverter = KonverterBereich()
         self.bereiche = [self.hunde, self.dokumente, self.pdf, self.tabellen, self.konverter]
-        symbole = ["🐾", "📝", "📄", "📊", "🔄"]
-        for b, s in zip(self.bereiche, symbole):
-            self.tabs.addTab(b, f"{s} {b.TITEL}")
+        for b in self.bereiche:
+            self.tabs.addTab(b, b.TITEL)
             b.titel_geaendert.connect(self._titel)
             b.status.connect(lambda t: self.statusBar().showMessage(t, 8000))
+        self.tabs.tabBar().hide()                 # gewechselt wird über die Seitenleiste
+        self.navigation = design.Seitenleiste(
+            list(zip((b.TITEL for b in self.bereiche), ("pfote", "stift", "pdf", "tabelle", "tauschen"))),
+            [("Vereinsdaten", "einstellung", lambda: VereinDialog(self).exec()), ("Hilfe", "hilfe", self._hilfe)])
+        self.navigation.gewaehlt.connect(self.tabs.setCurrentIndex)
+        self.tabs.currentChanged.connect(self.navigation.setze)
         self.tabs.currentChanged.connect(lambda _: self._titel())
-        self.setCentralWidget(self.tabs)
+        mitte = QWidget()
+        ml = QHBoxLayout(mitte)
+        ml.setContentsMargins(0, 0, 0, 0)
+        ml.setSpacing(0)
+        ml.addWidget(self.navigation)
+        ml.addWidget(self.tabs, 1)
+        self.setCentralWidget(mitte)
+        for b in self.bereiche[1:]:
+            for leiste in b.findChildren(QToolBar):
+                design.leiste_verschoenern(leiste)
 
         self.hunde.dokument_erstellen.connect(self._dokument_aus_vorlage)
         self.hunde.docx_bearbeiten.connect(self._docx_bearbeiten)
@@ -182,7 +197,7 @@ class Hauptfenster(QMainWindow):
     def _titel(self):
         for i, b in enumerate(self.bereiche):
             stern = " *" if b.ist_geaendert() else ""
-            self.tabs.setTabText(i, f"{['🐾', '📝', '📄', '📊', '🔄'][i]} {b.TITEL}{stern}")
+            self.navigation.beschrifte(i, f"{b.TITEL}{stern}")
         b = self.tabs.currentWidget()
         self.setWindowTitle(f"{b.titel()} – {APP_NAME}")
 
@@ -202,7 +217,8 @@ class Hauptfenster(QMainWindow):
 <p><b>Hunde:</b> Hunde anlegen, Fotos importieren (auch per Drag &amp; Drop), Daten eintragen.
 Oben zeigt der Ablauf, wo die Vermittlung steht – mit „Nächster Schritt“ geht es weiter. Jeder Schritt
 wird im Verlauf festgehalten. Steckbrief, Schutzvertrag, Selbstauskunft und Transportliste werden
-automatisch mit den Daten gefüllt und im Bereich <i>Dokumente</i> geöffnet.</p>
+automatisch mit den Daten gefüllt und im Bereich <i>Dokumente</i> geöffnet. Der <b>Abgabevertrag</b> des
+Vereins ist fest eingebaut und wird als PDF oder Word gespeichert.</p>
 <p><b>Dokumente:</b> Word-Dateien (.docx) öffnen, bearbeiten, Bilder einfügen, als Word oder PDF speichern.</p>
 <p><b>PDF:</b> PDFs öffnen, Text ändern oder hinzufügen, Bilder/Unterschriften einsetzen, markieren,
 schwärzen, Seiten drehen/löschen/sortieren, PDFs zusammenfügen.</p>
